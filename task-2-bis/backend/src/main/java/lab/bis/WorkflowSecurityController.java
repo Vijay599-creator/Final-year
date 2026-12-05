@@ -1,0 +1,98 @@
+package lab.bis;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+class WorkflowSecurityController {
+    private final JdbcClient database;
+    private final CaseReviewService cases;
+    private final ObjectMapper json;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+    private final HttpRequest integrityRequest;
+
+    WorkflowSecurityController(JdbcClient database, CaseReviewService cases, ObjectMapper json,
+        @Value("${bis.gateway.secret:}") String secret, @Value("${bis.audit.port:3001}") int port) {
+        this.database = database;
+        this.cases = cases;
+        this.json = json;
+        this.integrityRequest = secret.isEmpty() ? null : HttpRequest.newBuilder(
+            URI.create("http://127.0.0.1:" + port + "/api/audit/workflow-integrity"))
+            .timeout(Duration.ofSeconds(3)).header("X-Bis-Gateway-Secret", secret).build();
+    }
+
+    @GetMapping("/api/review/cases/{reference}/audit")
+    ResponseEntity<AuditView> audit(@AuthenticationPrincipal AuthenticationController.SessionUser user,
+                                    @PathVariable UUID reference) {
+        cases.detail(user, reference.toString());
+        List<Proof> events = database.sql("""
+            SELECT event_type, created_at, anchored_at FROM workflow_audit_outbox
+             WHERE request_ref = :reference ORDER BY created_at DESC, id LIMIT 30
+            """).param("reference", reference.toString()).query((row, index) ->
+                new Proof(row.getString("event_type"), row.getTimestamp("created_at").toInstant(),
+                    row.getTimestamp("anchored_at") != null)).list();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new AuditView(events, integrity()));
+    }
+
+    @GetMapping({"/api/operator/security-alerts", "/api/sha/security-alerts"})
+    ResponseEntity<List<Signal>> signals(@AuthenticationPrincipal AuthenticationController.SessionUser user) {
+        var signals = new java.util.ArrayList<>(database.sql("""
+            SELECT s.kind, COUNT(*) AS event_count FROM workflow_security_signals s
+             WHERE s.occurred_at > CURRENT_TIMESTAMP(6) - INTERVAL 60 MINUTE
+               AND (s.actor_id = :actor OR (:reviewer AND EXISTS (
+                    SELECT 1 FROM operator_family_access a JOIN families f ON f.id = a.family_id
+                      JOIN reviewer_state_access r ON r.state_name = f.state_name AND r.account_id = :actor
+                     WHERE a.account_id = s.actor_id
+               )))
+             GROUP BY s.kind HAVING COUNT(*) >= 3
+             ORDER BY s.kind
+            """).param("actor", user.accountId()).param("reviewer", user.role() == Account.Role.SHA)
+            .query((row, index) -> new Signal(row.getString("kind"), row.getLong("event_count"))).list());
+        long volume = database.sql("""
+            SELECT COUNT(*) FROM cards c JOIN requests q ON q.reference = c.request_ref
+              JOIN families f ON f.id = q.family_id
+             WHERE c.issued_at > CURRENT_TIMESTAMP(6) - INTERVAL 60 MINUTE
+               AND (q.submitted_by = :actor OR (:reviewer AND EXISTS (
+                    SELECT 1 FROM reviewer_state_access r
+                     WHERE r.state_name = f.state_name AND r.account_id = :actor
+               )))
+            """).param("actor", user.accountId()).param("reviewer", user.role() == Account.Role.SHA).query(Long.class).single();
+        if (volume >= 5) signals.add(new Signal("CARD_VOLUME", volume));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(signals);
+    }
+
+    private Integrity integrity() {
+        if (integrityRequest != null) {
+            try {
+                var response = http.send(integrityRequest, HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() == 200) return json.readValue(response.body(), Integrity.class);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (IOException unavailable) {
+                // Return the stored scope-specific events even when the verifier is offline.
+            }
+        }
+        return new Integrity(false, "UNAVAILABLE");
+    }
+
+    record Proof(String event, Instant occurredAt, boolean anchored) {}
+    record Integrity(boolean isValid, String status) {}
+    record AuditView(List<Proof> events, Integrity integrity) {}
+    record Signal(String kind, long count) {}
+}
