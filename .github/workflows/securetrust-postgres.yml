@@ -40,7 +40,6 @@ jobs:
       - name: Create and check the disposable schema
         run: |
           psql -X -v ON_ERROR_STOP=1 -f backend/database/postgres/001_securetrust_schema.sql
-          psql -X -v ON_ERROR_STOP=1 -f backend/database/postgres/003_staff_roles.sql
           psql -X -v ON_ERROR_STOP=1 -f backend/database/postgres/check_schema.sql
       - name: Check PostgreSQL snapshot and legacy digest fixtures
         shell: bash

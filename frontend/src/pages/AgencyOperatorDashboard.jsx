@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { KeyRound, QrCode, Search, ShieldCheck, Building2 } from 'lucide-react';
+import { KeyRound, QrCode, Search, ShieldCheck, Building2, FileCheck } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
 import ShamirRecoveryModal from '../components/security/ShamirRecoveryModal';
@@ -59,7 +59,7 @@ export default function AgencyOperatorDashboard({ onOpenSecurity }) {
               {user?.name || 'Agency Operator Dashboard'}
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-              Agency workspace — verify SecureTrust account QR codes
+              Insurance agency operations — beneficiary verification and claim support
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -113,9 +113,10 @@ export default function AgencyOperatorDashboard({ onOpenSecurity }) {
         <section className="card">
           <h3 className="card-title"><Building2 size={20} /> Agency operations</h3>
           <ul style={{ paddingLeft: '1.25rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-            <li>Verify a beneficiary’s SecureTrust account code</li>
-            <li>Search only the accounts you verified today</li>
-            <li>Review your recent account security activity</li>
+            <li>Verify beneficiary identity at agency offices</li>
+            <li>Support claim documentation and submission</li>
+            <li>Coordinate with hospitals and CSCs</li>
+            <li>Track agency-level verification metrics</li>
           </ul>
         </section>
 

@@ -8,7 +8,8 @@ import BeneficiaryDashboard from './pages/BeneficiaryDashboard';
 import OperatorDashboard from './pages/OperatorDashboard';
 import CscOperatorDashboard from './pages/CscOperatorDashboard';
 import AgencyOperatorDashboard from './pages/AgencyOperatorDashboard';
-import ReviewerDashboard from './pages/ReviewerDashboard';
+import IsaApproverDashboard from './pages/IsaApproverDashboard';
+import ShaApproverDashboard from './pages/ShaApproverDashboard';
 import SecuritySettings from './pages/SecuritySettings';
 
 function AppContent() {
@@ -75,9 +76,10 @@ function AppContent() {
           <CscOperatorDashboard onOpenSecurity={() => setCurrentView('security')} />
         ) : isAgencyOperator ? (
           <AgencyOperatorDashboard onOpenSecurity={() => setCurrentView('security')} />
-        ) : isIsaApprover || isShaApprover ? (
-          <ReviewerDashboard key={isIsaApprover ? 'isa' : 'sha'} title={isIsaApprover ? 'ISA Approver' : 'SHA Approver'}
-            onOpenSecurity={() => setCurrentView('security')} />
+        ) : isIsaApprover ? (
+          <IsaApproverDashboard onOpenSecurity={() => setCurrentView('security')} />
+        ) : isShaApprover ? (
+          <ShaApproverDashboard onOpenSecurity={() => setCurrentView('security')} />
         ) : (
           <OperatorDashboard onOpenSecurity={() => setCurrentView('security')} />
         )}

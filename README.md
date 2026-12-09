@@ -14,8 +14,6 @@ The unified build opens the BIS workflows at `/` with SecureTrust passkey sign-i
 
 [Unified PostgreSQL mode](docs/LOCAL_STARTUP.md#unified-postgresql-mode-opt-in) is available for rehearsal. Existing installations continue using MySQL by default, and enabling PostgreSQL does not import any existing data.
 
-For the standalone staff roles, apply the roles-only migration described in [Phase 18 status](docs/PHASE_18_STATUS.md). New installs should not apply the draft identity integration migrations.
-
 ## Quick Start
 
 1. **Database Setup**:

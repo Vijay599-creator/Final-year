@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useWebAuthn } from '../hooks/useWebAuthn';
 import { useAuth } from '../hooks/useAuth';
 import PasskeyCard from '../components/security/PasskeyCard';
 import AddPasskeyFlow from '../components/security/AddPasskeyFlow';
-import { ShieldCheck, ArrowLeft, Key, Lock, Fingerprint, Info } from 'lucide-react';
+import FaceBiometricVerification from '../components/security/FaceBiometricVerification';
+import { ShieldCheck, ArrowLeft, Key, Lock, Fingerprint, Info, ScanFace } from 'lucide-react';
 
 export default function SecuritySettings({ onBack }) {
   const { user } = useAuth();
@@ -15,6 +16,8 @@ export default function SecuritySettings({ onBack }) {
     loading,
     error,
   } = useWebAuthn();
+  const [showFaceEnroll, setShowFaceEnroll] = useState(false);
+  const [showFaceVerify, setShowFaceVerify] = useState(false);
 
   useEffect(() => {
     fetchCredentials();
@@ -56,7 +59,8 @@ export default function SecuritySettings({ onBack }) {
               Why use Passkeys for PM-JAY?
             </h4>
             <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Passkeys use public-key cryptography and are bound to this site’s origin. Depending on your device, it may ask for a PIN, fingerprint, or face unlock. SecureTrust receives proof of device verification, not the method used. Biometric data is <strong>never transmitted to or stored on our servers</strong>.
+              Passkeys replace vulnerable SMS OTPs and passwords with cryptographic keys backed by your device's secure enclave.
+              They cannot be phished, intercepted, or stolen in data breaches. Your biometric data (fingerprint or face) stays on your personal device and is <strong>never transmitted to or stored on our servers</strong>.
             </p>
           </div>
         </div>
@@ -95,10 +99,29 @@ export default function SecuritySettings({ onBack }) {
                 No passkeys enrolled yet
               </h4>
               <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '400px', margin: '0 auto' }}>
-                Click <strong>"Add New Passkey"</strong> above to create a passkey. Your device chooses how to verify you.
+                Click <strong>"Add New Passkey"</strong> above to register your fingerprint, Face ID, or Windows Hello for instant passwordless login.
               </p>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Face Biometric Section */}
+      <div className="card">
+        <h3 className="card-title">
+          <ScanFace size={20} color="var(--gov-blue-dark)" />
+          <span>Face Biometric Verification</span>
+        </h3>
+        <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+          Enroll your face as an additional verification method. Your face image is processed locally on your device — only a cryptographic hash is sent to the server.
+        </p>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-primary" onClick={() => setShowFaceEnroll(true)}>
+            <ScanFace size={16} /> Enroll face biometric
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => setShowFaceVerify(true)}>
+            <Fingerprint size={16} /> Verify face
+          </button>
         </div>
       </div>
 
@@ -106,7 +129,7 @@ export default function SecuritySettings({ onBack }) {
       <div className="card">
         <h3 className="card-title">
           <Lock size={20} color="var(--gov-blue-dark)" />
-          <span>Account Security Best Practices</span>
+          <span>Government Security Best Practices</span>
         </h3>
         <ul style={{ paddingLeft: '1.25rem', fontSize: '0.875rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           <li>Always enrol multiple passkeys (e.g. your primary phone and office laptop) to ensure you have a backup device.</li>
@@ -115,6 +138,20 @@ export default function SecuritySettings({ onBack }) {
         </ul>
       </div>
 
+      {showFaceEnroll && (
+        <FaceBiometricVerification
+          mode="enroll"
+          onClose={() => setShowFaceEnroll(false)}
+          onVerified={() => setShowFaceEnroll(false)}
+        />
+      )}
+      {showFaceVerify && (
+        <FaceBiometricVerification
+          mode="verify"
+          onClose={() => setShowFaceVerify(false)}
+          onVerified={() => setShowFaceVerify(false)}
+        />
+      )}
     </div>
   );
 }
