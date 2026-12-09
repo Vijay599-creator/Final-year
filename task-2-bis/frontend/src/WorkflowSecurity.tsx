@@ -32,7 +32,7 @@ export function CaseAudit({ endpoint }: { endpoint: string }) {
     <h3>Audit integrity</h3>
     <button className="outline" disabled={busy} onClick={() => void check()}>Verify audit chain</button>
     {audit && <>
-      <p role="status">{audit.integrity.isValid ? 'MySQL hash chain verified.' : 'Audit chain status ' + audit.integrity.status}</p>
+      <p role="status">{audit.integrity.isValid ? 'Audit hash chain verified.' : 'Audit chain status ' + audit.integrity.status}</p>
       {audit.events.length === 0 ? <p className="muted">No audit proofs were recorded for this case.</p>
         : <ul className="review-history">{audit.events.map(event => (
           <li key={event.event + event.occurredAt}>

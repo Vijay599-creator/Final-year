@@ -151,7 +151,7 @@ async function run() {
       return data.integrity.isValid && data.events.some(event => event.event === 'bis_isa_approved' && event.anchored);
     }, { timeout: 10000 }).toBe(true);
     await audit.getByRole('button', { name: 'Verify audit chain' }).click();
-    await expect(audit.getByText('MySQL hash chain verified.')).toBeVisible();
+    await expect(audit.getByText('Audit hash chain verified.')).toBeVisible();
     await operator.screenshot({ path: screenshots + '/unified-review-audit-phone.png', fullPage: true });
 
     // Save a second context's already active browser session before recovery revokes it.

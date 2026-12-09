@@ -59,15 +59,14 @@ async function generateRegOptions(user) {
   );
 
   const excludeCredentials = existingRows.map((row) => ({
-    id: Buffer.from(row.credential_id, 'base64url'),
-    type: 'public-key',
+    id: row.credential_id,
     transports: transports(row.transports),
   }));
 
   const options = await generateRegistrationOptions({
     rpName:                webAuthnCfg.rpName,
     rpID:                  webAuthnCfg.rpID,
-    userID:                Buffer.from(user.id.replace(/-/g, ''), 'hex').toString('base64url'),
+    userID:                Buffer.from(user.id.replace(/-/g, ''), 'hex'),
     userName:              user.email || user.phone || user.username || user.id,
     userDisplayName:       user.full_name,
     attestationType:       webAuthnCfg.attestationType,
@@ -122,18 +121,10 @@ async function verifyRegResponse(sessionKey, body, userId, credName) {
       );
     }
 
-    const {
-      credentialID,
-      credentialPublicKey,
-      counter,
-      credentialDeviceType,
-      credentialBackedUp,
-    } = verification.registrationInfo;
-
-    // Encode credential ID and public key as base64url strings for storage
-    const credentialIdB64  = Buffer.from(credentialID).toString('base64url');
-    const publicKeyB64     = Buffer.from(credentialPublicKey).toString('base64url');
-    const transportHints   = body.response?.transports || [];
+    const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
+    const { id: credentialIdB64, publicKey, counter } = credential;
+    const publicKeyB64 = Buffer.from(publicKey).toString('base64url');
+    const transportHints = body.response?.transports || [];
 
     await connection.execute(
       `INSERT INTO webauthn_credentials
@@ -183,8 +174,7 @@ async function generateAuthOptions(userId = null) {
       [userId]
     );
     allowCredentials = rows.map((row) => ({
-      id: Buffer.from(row.credential_id, 'base64url'),
-      type: 'public-key',
+      id: row.credential_id,
       transports: transports(row.transports),
     }));
   }
@@ -264,9 +254,9 @@ async function verifyAssertion(body, record, challenge, requireUserVerification)
     expectedChallenge: challenge,
     expectedOrigin: webAuthnCfg.expectedOrigins,
     expectedRPID: webAuthnCfg.rpID,
-    authenticator: {
-      credentialID: Buffer.from(record.credential_id, 'base64url'),
-      credentialPublicKey: Buffer.from(record.public_key, 'base64url'),
+    credential: {
+      id: record.credential_id,
+      publicKey: Buffer.from(record.public_key, 'base64url'),
       counter,
       transports: transports(record.transports),
     },
@@ -300,8 +290,7 @@ async function generateRecoveryOptions(userId, sessionId, commitment, protectedD
     timeout: webAuthnCfg.challengeTTL,
     userVerification: 'required',
     allowCredentials: rows.map((row) => ({
-      id: Buffer.from(row.credential_id, 'base64url'),
-      type: 'public-key',
+      id: row.credential_id,
       transports: transports(row.transports),
     })),
   });

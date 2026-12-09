@@ -44,7 +44,11 @@ Prepare both schemas in **the same** disposable PostgreSQL database. Apply the S
 
 For non-disposable environments, use certificate-verified PostgreSQL connections and separate the migration and application roles. Grant the Express runtime access to the SecureTrust tables it uses, keeping `audit_log` and `audit_blocks` append-only. The bridge also needs schema usage, select access to `bis.workflow_audit_outbox`, and update access to its `anchored_at` column. Both services must share the dedicated BIS gateway secret. PostgreSQL connections use UTC; keep the system clocks synchronized. Use a separately scoped retention job before deployment because the MySQL scheduled cleanup event does not carry over.
 
-Omit `SECURETRUST_DB_ENGINE` to keep the existing MySQL runtime. Do not mix PostgreSQL BIS with MySQL SecureTrust in unified mode. Schema initialization is not a data import, and the PostgreSQL runtime tests do not replace a full browser rehearsal or an independently verified data cutover.
+Omit `SECURETRUST_DB_ENGINE` to keep the existing MySQL runtime. Do not mix PostgreSQL BIS with MySQL SecureTrust in unified mode. Schema initialization is not a data import.
+
+### Unified Chromium rehearsal in CI
+
+The [unified PostgreSQL workflow](../.github/workflows/unified-postgres.yml) provisions PostgreSQL 17 with both schemas and two explicitly linked synthetic accounts. It builds the unified frontend, serves it through Express, and runs Chromium against the Express and Spring APIs. The journey checks passkey enrollment and sign-in, scoped access, QR verification and replay rejection, an anchored ISA decision, and staff recovery that revokes the prior session. The fixture script is restricted to the dedicated loopback CI database and is not a production migration. Review the workflow result before relying on the PostgreSQL browser path; the browser run does not validate an existing-data import or authorize cutover.
 
 ### Historical ledger verification
 

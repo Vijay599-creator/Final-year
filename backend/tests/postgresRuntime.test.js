@@ -22,6 +22,7 @@ test('PostgreSQL readiness, registration, serialized ledger writes and BIS ancho
   assert.equal(url.pathname, '/securetrust_ci');
   Object.assign(process.env, {
     NODE_ENV: 'test', PORT: '0', BIND_HOST: '127.0.0.1', SECURETRUST_DB_ENGINE: 'postgres',
+    WEBAUTHN_RP_ID: 'localhost', WEBAUTHN_ORIGINS: 'http://localhost:5173',
     JWT_ACCESS_SECRET: randomBytes(32).toString('hex'), QR_HMAC_SECRET: randomBytes(32).toString('hex'),
   });
   const db = require('../config/db');
@@ -41,6 +42,32 @@ test('PostgreSQL readiness, registration, serialized ledger writes and BIS ancho
   });
   assert.equal(registration.status, 201);
   await registration.json();
+
+  await t.test('passkey options and signed authentication use the stored credential ID', async () => {
+    const webauthn = require('../services/webAuthnService');
+    const testPasskey = require('./helpers/testPasskey');
+    const user = { id: randomUUID(), full_name: 'Synthetic Staff', username: `test-${randomUUID()}` };
+    await db.execute("INSERT INTO users (id, role, full_name, username) VALUES (?, 'hospital_operator', ?, ?)",
+      [user.id, user.full_name, user.username]);
+    const signAssertion = await testPasskey(db, user.id);
+    const { options, sessionKey } = await webauthn.generateAuthOptions(user.id);
+    const assertion = signAssertion(options);
+    assert.deepEqual(options.allowCredentials.map(({ id }) => id), [assertion.id]);
+    const creation = await webauthn.generateRegOptions(user);
+    assert.equal(creation.options.user.id, Buffer.from(user.id.replace(/-/g, ''), 'hex').toString('base64url'));
+    assert.deepEqual(creation.options.excludeCredentials.map(({ id }) => id), [assertion.id]);
+    const authenticated = await inTransaction((conn) => webauthn.verifyAuthResponse(sessionKey, assertion, conn));
+    assert.equal(authenticated.id, user.id);
+
+    const session = randomUUID();
+    const commitment = randomBytes(32).toString('hex');
+    const protectedDigest = randomBytes(32).toString('hex');
+    const recovery = await webauthn.generateRecoveryOptions(user.id, session, commitment, protectedDigest);
+    assert.deepEqual(recovery.options.allowCredentials.map(({ id }) => id), [assertion.id]);
+    await inTransaction((conn) => webauthn.verifyRecoveryAssertion(conn, user.id, session, commitment, {
+      sessionKey: recovery.sessionKey, credential: signAssertion(recovery.options), protectedDigest,
+    }));
+  });
 
   await Promise.all(Array.from({ length: 6 }, (_, index) => inTransaction((conn) =>
     ledger.appendAuditEvent(conn, { eventType: 'synthetic_concurrent_event', details: { index } }))));
