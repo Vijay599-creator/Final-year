@@ -68,10 +68,11 @@ class CardVerification {
             """).param("id", parts[1]).query((row, index) -> row.getTimestamp("expires_at").toInstant())
             .optional().orElseThrow(CardVerification::unavailable);
         if (!MessageDigest.isEqual(sign(parts[1], reference, expires), HEX.parseHex(parts[2]))) throw unavailable();
+        Timestamp verifiedAt = Timestamp.from(Instant.now());
         int used = database.sql("""
-            UPDATE card_verification_tokens SET used_at = CURRENT_TIMESTAMP(6), verified_by = :actor
-             WHERE id = :id AND used_at IS NULL AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP(6)
-            """).param("id", parts[1]).param("actor", user.accountId()).update();
+            UPDATE card_verification_tokens SET used_at = :verifiedAt, verified_by = :actor
+             WHERE id = :id AND used_at IS NULL AND revoked_at IS NULL AND expires_at > :verifiedAt
+            """).param("id", parts[1]).param("actor", user.accountId()).param("verifiedAt", verifiedAt).update();
         if (used != 1) throw unavailable();
         WorkflowEvents.cardAudit(database, reference, "bis_card_qr_verified");
         return new Verified(true, new VerifiedCard(reference, "ACTIVE"));

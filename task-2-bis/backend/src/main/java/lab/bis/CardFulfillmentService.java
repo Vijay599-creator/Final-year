@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -76,7 +77,7 @@ class CardFulfillmentService {
         return new Queue(cards, batches, agents);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public String queueForPrint(AuthenticationController.SessionUser user, List<UUID> references) {
         List<Card> cards = lockSelection(user, references);
         Card region = sameRegion(cards);
@@ -111,7 +112,7 @@ class CardFulfillmentService {
         return csv.toString();
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void markPrinted(AuthenticationController.SessionUser user, String batch, LocalDate printedOn) {
         BatchInfo info = batch(user, batch);
         requireDate(printedOn, info.createdAt().atZone(INDIA).toLocalDate(), "Print date");
@@ -129,7 +130,7 @@ class CardFulfillmentService {
         for (Card card : cards) event(card.reference(), user.accountId(), "PRINTED");
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public String handover(AuthenticationController.SessionUser user, List<UUID> references, String agent, LocalDate handedOverOn) {
         List<Card> cards = lockSelection(user, references);
         sameRegion(cards);
@@ -171,7 +172,7 @@ class CardFulfillmentService {
         return card;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deliver(AuthenticationController.SessionUser user, String reference, String receiver, String method) {
         Card card = card(user, reference, true);
         requireDeliveryState(user, card);
@@ -197,7 +198,17 @@ class CardFulfillmentService {
     private Card card(AuthenticationController.SessionUser user, String reference, boolean lock) {
         boolean agency = user.role() == Account.Role.AGENCY;
         String scope = agency ? AGENCY_SCOPE : families.predicate(user);
-        return database.sql(CARD_QUERY + scope + " AND c.reference = :ref" + (lock ? " FOR UPDATE" : ""))
+        String match = scope + " AND c.reference = :ref";
+        if (lock) {
+            // Lock before reading optional fulfillment rows, so a waiting writer sees the prior transition.
+            database.sql("""
+                SELECT c.reference FROM cards c JOIN family_members m ON m.id = c.member_id
+                    JOIN families f ON f.id = m.family_id WHERE
+                """ + match + " FOR UPDATE OF c")
+                .param("account", user.accountId()).param("ref", reference).query(String.class).optional()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Demo card unavailable."));
+        }
+        return database.sql(CARD_QUERY + match)
             .param("account", user.accountId()).param("ref", reference).query(CardFulfillmentService::mapCard).optional()
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Demo card unavailable."));
     }

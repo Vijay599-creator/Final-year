@@ -13,12 +13,25 @@ The repository root is the Dyad project. Use Node.js 22 or newer and npm. The ro
 
 Use the exact browser origin in `WEBAUTHN_ORIGINS` and `CORS_ORIGIN`, and the corresponding host as the WebAuthn RP ID. For localhost development, use `http://localhost:5173` for the Vite preview or `http://localhost:3001` for the gateway-served build as applicable. Keep Java, MySQL, and the gateway on loopback for local use. Do not weaken production cookie, origin, or signing settings to accommodate a preview. Check `/health`, `/ready`, and `/bis/api/session` separately; liveness alone does not verify database access or BIS sessions.
 
-## Isolated PostgreSQL target
+## Standalone BIS PostgreSQL rehearsal
 
-`compose.postgres.yaml` defines a PostgreSQL 17 rehearsal instance at `127.0.0.1:55432` with database `pmjay_rehearsal`. Its Compose project and persistent volume are separate from existing MySQL services. Supply `PG_REHEARSAL_PASSWORD` through a private local environment setting. The `rehearsal_admin` account is an initialization account, not an application runtime identity. This configuration neither creates application tables nor points either API at PostgreSQL. Do not reuse a MySQL application's configuration or assume readiness merely because the container is healthy.
+`compose.postgres.yaml` defines a PostgreSQL 17 instance at `127.0.0.1:55432` with database `pmjay_rehearsal`, separate from existing MySQL services. Set `PG_REHEARSAL_PASSWORD` privately. The `rehearsal_admin` account is an initialization account; use separate database roles for migrations and runtime outside a disposable rehearsal.
+
+Start the Java BIS service in standalone mode (empty `BIS_CONTEXT_PATH`) with the following settings in its local environment:
+
+| Setting | Value |
+| --- | --- |
+| `SPRING_PROFILES_ACTIVE` | `postgres` |
+| `BIS_POSTGRES_URL` | `jdbc:postgresql://127.0.0.1:55432/pmjay_rehearsal` |
+| `BIS_POSTGRES_USER`, `BIS_POSTGRES_PASSWORD` | Your local PostgreSQL migration-capable rehearsal account |
+| `SPRING_FLYWAY_LOCATIONS` | `classpath:db/postgres,classpath:db/postgres-demo` **only** on an empty, disposable database to load sample sign-ins. Omit this setting for schema-only migration. |
+
+Flyway creates the `bis` schema and Hibernate validates the account mapping on startup. Use the standalone BIS Vite app (port 5174) to try the synthetic workflows. The [BIS PostgreSQL regression workflow](../.github/workflows/bis-postgres.yml) builds Java and runs the existing BIS Playwright suite against a fresh PostgreSQL service. A healthy database alone does not prove these workflows pass.
+
+The unified stack **still requires MySQL**: the Express API and its cross-schema audit bridge have not been ported. Do not mix the standalone PostgreSQL profile with the unified MySQL gateway. PostgreSQL schema creation does not import any existing MySQL records. PostgreSQL string comparisons are not assumed to match the source MySQL collation; compare lookup behavior with the expected contract during rehearsal.
 
 ## Backup and cutover boundary
 
-- Source rollback baseline: `699199a4e498e113fc29606a7ce26e1a4917a3ef` (clean `main` before this slice).
+- Startup-fix baseline: `699199a4e498e113fc29606a7ce26e1a4917a3ef`. Standalone BIS migration baseline: `9138c98957d88f9327076b7903a7f84439e07316`.
 - No configured source database was available for backup/restore verification in this slice. Before any data migration, inventory migration versions and privileges, take a consistent restricted MySQL backup including both schemas, and restore it in isolation. Record row counts, key relationships, card states, pending outbox entries and independent ledger verification results. Do not point the rehearsal at live data.
 - Keep both original schema histories. Implement PostgreSQL drivers and migrations, rehearse with synthetic or approved backups, preserve digest inputs for earlier audit records, and reconcile data and privileges before any cutover. If PostgreSQL has accepted writes, rollback must reconcile those changes before returning to MySQL. Running the rehearsal service is not authorization to migrate or deploy.

@@ -75,7 +75,7 @@ class CardDeactivationService {
     }
 
     private Card card(long reviewer, String reference, boolean lock) {
-        return database.sql(SCOPED_CARDS + " AND c.reference = :ref" + (lock ? " FOR UPDATE" : ""))
+        return database.sql(SCOPED_CARDS + " AND c.reference = :ref" + (lock ? " FOR UPDATE OF c" : ""))
             .param("reviewer", reviewer).param("ref", reference).query(CardDeactivationService::mapCard).optional()
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Card unavailable."));
     }

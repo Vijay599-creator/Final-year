@@ -96,7 +96,7 @@ class CaseReviewService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This decision is unavailable for your review role.");
         }
         LockedCase current = database.sql("SELECT r.member_id, r.family_id, r.status, r.kind " + FROM_CASES + CASE_SCOPE
-                + " AND r.reference = :reference FOR UPDATE")
+                + " AND r.reference = :reference FOR UPDATE OF r")
             .param("actor", user.accountId()).param("reference", reference)
             .query((row, index) -> new LockedCase(row.getObject("member_id", Long.class), row.getLong("family_id"),
                 row.getString("status"), CaseKind.valueOf(row.getString("kind")))).optional()

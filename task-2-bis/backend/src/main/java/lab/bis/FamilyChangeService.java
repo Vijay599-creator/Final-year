@@ -16,7 +16,8 @@ class FamilyChangeService {
         SELECT i.reference, i.display_name, i.gender, i.birth_date
         FROM demo_identity_catalog i
         LEFT JOIN family_change_details submitted ON submitted.identity_ref = i.reference
-        WHERE i.family_id = :family AND i.member_id <=> :member AND submitted.request_ref IS NULL
+        WHERE i.family_id = :family AND (i.member_id = :member OR (i.member_id IS NULL AND :member IS NULL))
+          AND submitted.request_ref IS NULL
         """;
     private final JdbcClient database;
     private final FamilyAccess access;
@@ -36,7 +37,8 @@ class FamilyChangeService {
              WHERE r.family_id = :family AND r.kind = :kind
                AND (:member IS NULL OR r.member_id = :member)
              ORDER BY r.submitted_at DESC, r.reference LIMIT 100
-            """).param("family", target.familyId()).param("kind", kind.name()).param("member", target.memberId())
+            """).param("family", target.familyId()).param("kind", kind.name())
+            .param("member", target.memberId(), java.sql.Types.BIGINT)
             .query((row, index) -> new Progress(row.getString("reference"), row.getString("status"),
                 row.getString("verified_name"), row.getString("identity_ref"), row.getObject("match_score", Integer.class))).list();
         return new TargetView(target, candidates, requests);
@@ -108,7 +110,7 @@ class FamilyChangeService {
             SELECT c.reference FROM cards c JOIN family_members m ON m.id = c.member_id
              WHERE m.family_id = :family AND (:member IS NULL OR m.id = :member) AND c.status = 'ACTIVE'
              ORDER BY c.reference LIMIT 1 FOR UPDATE
-            """).param("family", familyId).param("member", memberId).query(String.class).optional();
+            """).param("family", familyId).param("member", memberId, java.sql.Types.BIGINT).query(String.class).optional();
         if (card.isEmpty()) throw conflict("This request requires an active demo card in the applicable record.");
     }
 
@@ -135,7 +137,7 @@ class FamilyChangeService {
     private Candidate requireCandidate(Target target, String reference, boolean locking) {
         if (!target.eligible()) throw conflict("This request requires an active demo card in the applicable record.");
         if (target.linkedIdentityReference() != null) throw conflict("This member already has a linked identity.");
-        return candidates(target, " AND i.reference = :ref" + (locking ? " FOR UPDATE" : "")).param("ref", reference)
+        return candidates(target, " AND i.reference = :ref" + (locking ? " FOR UPDATE OF i" : "")).param("ref", reference)
             .query(FamilyChangeService::candidate).optional().orElseThrow(() -> conflict("Choose an unused demo identity for this record."));
     }
 
@@ -144,7 +146,8 @@ class FamilyChangeService {
     }
 
     private JdbcClient.StatementSpec candidates(Target target, String condition) {
-        return database.sql(CANDIDATES + condition).param("family", target.familyId()).param("member", target.memberId());
+        return database.sql(CANDIDATES + condition).param("family", target.familyId())
+            .param("member", target.memberId(), java.sql.Types.BIGINT);
     }
 
     private static Candidate candidate(java.sql.ResultSet row, int index) throws java.sql.SQLException {
@@ -163,10 +166,11 @@ class FamilyChangeService {
                            WHERE holder.family_id = f.id AND (m.id IS NULL OR c.member_id = m.id)
                              AND c.status = 'ACTIVE') AS eligible
               FROM families f
-              LEFT JOIN family_members m ON m.family_id = f.id AND m.id = :target AND :isLink = TRUE
+            """ + (link ? " JOIN " : " LEFT JOIN ") + """
+                family_members m ON m.family_id = f.id AND m.id = :target AND :isLink = TRUE
              WHERE
             """ + (link ? " m.id = :target " : " f.id = :target ") + " AND " + access.predicate(user)
-                + (locking ? " FOR UPDATE" : ""))
+                + (locking ? (link ? " FOR UPDATE OF f, m" : " FOR UPDATE OF f") : ""))
             .param("target", id).param("isLink", link).param("account", user.accountId())
             .query((row, index) -> new Target(row.getLong("family_id"), row.getString("family_ref"),
                 row.getObject("member_id", Long.class), row.getString("display_name"), row.getString("linked_identity_ref"),

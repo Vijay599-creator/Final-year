@@ -52,9 +52,10 @@ class WorkflowSecurityController {
 
     @GetMapping({"/api/operator/security-alerts", "/api/sha/security-alerts"})
     ResponseEntity<List<Signal>> signals(@AuthenticationPrincipal AuthenticationController.SessionUser user) {
+        var cutoff = java.sql.Timestamp.from(Instant.now().minusSeconds(3600));
         var signals = new java.util.ArrayList<>(database.sql("""
             SELECT s.kind, COUNT(*) AS event_count FROM workflow_security_signals s
-             WHERE s.occurred_at > CURRENT_TIMESTAMP(6) - INTERVAL 60 MINUTE
+             WHERE s.occurred_at > :cutoff
                AND (s.actor_id = :actor OR (:reviewer AND EXISTS (
                     SELECT 1 FROM operator_family_access a JOIN families f ON f.id = a.family_id
                       JOIN reviewer_state_access r ON r.state_name = f.state_name AND r.account_id = :actor
@@ -62,17 +63,18 @@ class WorkflowSecurityController {
                )))
              GROUP BY s.kind HAVING COUNT(*) >= 3
              ORDER BY s.kind
-            """).param("actor", user.accountId()).param("reviewer", user.role() == Account.Role.SHA)
+            """).param("cutoff", cutoff).param("actor", user.accountId()).param("reviewer", user.role() == Account.Role.SHA)
             .query((row, index) -> new Signal(row.getString("kind"), row.getLong("event_count"))).list());
         long volume = database.sql("""
             SELECT COUNT(*) FROM cards c JOIN requests q ON q.reference = c.request_ref
               JOIN families f ON f.id = q.family_id
-             WHERE c.issued_at > CURRENT_TIMESTAMP(6) - INTERVAL 60 MINUTE
+             WHERE c.issued_at > :cutoff
                AND (q.submitted_by = :actor OR (:reviewer AND EXISTS (
                     SELECT 1 FROM reviewer_state_access r
                      WHERE r.state_name = f.state_name AND r.account_id = :actor
                )))
-            """).param("actor", user.accountId()).param("reviewer", user.role() == Account.Role.SHA).query(Long.class).single();
+            """).param("cutoff", cutoff).param("actor", user.accountId())
+            .param("reviewer", user.role() == Account.Role.SHA).query(Long.class).single();
         if (volume >= 5) signals.add(new Signal("CARD_VOLUME", volume));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(signals);
     }

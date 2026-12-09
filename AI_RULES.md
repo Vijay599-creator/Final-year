@@ -7,7 +7,7 @@
 - **BIS API:** `task-2-bis/backend/` uses Java 21 and Maven with Spring Boot, Spring MVC, Spring Security, Jakarta Bean Validation, and Spring Data JPA.
 - **Standalone SecureTrust UI:** `frontend/` uses React 18, JavaScript/JSX, Vite 5, plain CSS, Axios, and Lucide. The unified portal also embeds SecureTrust components from this package.
 - **SecureTrust API:** `backend/` uses Node.js and Express 4. SimpleWebAuthn handles passkeys; Express middleware handles request validation, security headers, and rate limiting.
-- **Persistence:** Both APIs use MySQL 8. SecureTrust uses `mysql2` and SQL files in `backend/database/`; BIS uses Spring Data JPA and Flyway migrations in `task-2-bis/backend/src/main/resources/db/migration/`.
+- **Persistence:** PostgreSQL is the migration target. BIS has separate Flyway locations for its PostgreSQL profile and legacy MySQL. SecureTrust and the unified audit bridge still use MySQL 8 via `mysql2`. Keep synthetic fixtures separate from PostgreSQL schema migrations.
 - **Testing:** SecureTrust backend tests use Node's built-in `node:test`; BIS browser workflows use Playwright.
 
 ## Library and implementation rules
