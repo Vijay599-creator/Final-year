@@ -1,16 +1,26 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig, searchForWorkspaceRoot } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
+
+const unified = process.env.VITE_UNIFIED_PORTAL === 'true';
+const gateway = `http://127.0.0.1:${process.env.PMJAY_GATEWAY_PORT || '3001'}`;
 
 export default defineConfig({
   plugins: [react(), tailwind()],
   resolve: { dedupe: ['react', 'react-dom'] },
   server: {
-    host: '127.0.0.1',
-    port: 5174,
+    host: unified ? 'localhost' : '127.0.0.1',
+    port: unified ? 5173 : 5174,
     strictPort: true,
-    fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL('../../frontend/', import.meta.url))] },
-    proxy: { '/api': 'http://127.0.0.1:8090' },
+    fs: {
+      allow: [
+        fileURLToPath(new URL('./', import.meta.url)),
+        fileURLToPath(new URL('../../frontend/', import.meta.url)),
+      ],
+    },
+    proxy: unified
+      ? { '/api': gateway, '/bis/api': gateway, '/health': gateway, '/ready': gateway }
+      : { '/api': 'http://127.0.0.1:8090' },
   },
 });

@@ -1,0 +1,24 @@
+# Unified portal: local startup and PostgreSQL rehearsal
+
+The repository root is the Dyad project. Use Node.js 22 or newer and npm. The root `dev` script serves the unified interface on localhost port 5173 and forwards `/api`, `/bis/api`, `/health`, and `/ready` to the existing Express gateway (port 3001 by default). It installs missing frontend dependencies from the checked-in nested lockfiles. The portal landing page and FAQ remain available when the API is offline; sign-in waits for a real session. This is not an offline sign-in mode.
+
+## Running the full stack locally
+
+| Step | Entry point | Prerequisites |
+| --- | --- | --- |
+| Install packages | Root npm script `setup:local` | Node.js 22+, npm; installs all three nested Node packages from their lockfiles. |
+| Prepare the current databases and start Spring | [Combined website setup](DEPLOYMENT.md#combined-website) | Java 21, Maven, initialized disposable MySQL schemas, private gateway/signing configuration, and BIS context path `/bis`. Use synthetic data only. |
+| Build the unified UI | Root npm script `build` | Type-checks BIS frontend and builds into `task-2-bis/frontend/dist`. |
+| Start the gateway | Root npm script `start` | Build output, running Spring API, and the SecureTrust configuration from the combined setup. Sets unified mode. Use either the gateway-served UI or the same-origin development proxy. |
+
+Use the exact browser origin in `WEBAUTHN_ORIGINS` and `CORS_ORIGIN`, and the corresponding host as the WebAuthn RP ID. For localhost development, use `http://localhost:5173` for the Vite preview or `http://localhost:3001` for the gateway-served build as applicable. Keep Java, MySQL, and the gateway on loopback for local use. Do not weaken production cookie, origin, or signing settings to accommodate a preview. Check `/health`, `/ready`, and `/bis/api/session` separately; liveness alone does not verify database access or BIS sessions.
+
+## Isolated PostgreSQL target
+
+`compose.postgres.yaml` defines a PostgreSQL 17 rehearsal instance at `127.0.0.1:55432` with database `pmjay_rehearsal`. Its Compose project and persistent volume are separate from existing MySQL services. Supply `PG_REHEARSAL_PASSWORD` through a private local environment setting. The `rehearsal_admin` account is an initialization account, not an application runtime identity. This configuration neither creates application tables nor points either API at PostgreSQL. Do not reuse a MySQL application's configuration or assume readiness merely because the container is healthy.
+
+## Backup and cutover boundary
+
+- Source rollback baseline: `699199a4e498e113fc29606a7ce26e1a4917a3ef` (clean `main` before this slice).
+- No configured source database was available for backup/restore verification in this slice. Before any data migration, inventory migration versions and privileges, take a consistent restricted MySQL backup including both schemas, and restore it in isolation. Record row counts, key relationships, card states, pending outbox entries and independent ledger verification results. Do not point the rehearsal at live data.
+- Keep both original schema histories. Implement PostgreSQL drivers and migrations, rehearse with synthetic or approved backups, preserve digest inputs for earlier audit records, and reconcile data and privileges before any cutover. If PostgreSQL has accepted writes, rollback must reconcile those changes before returning to MySQL. Running the rehearsal service is not authorization to migrate or deploy.

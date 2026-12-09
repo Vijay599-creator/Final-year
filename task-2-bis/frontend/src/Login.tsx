@@ -21,7 +21,12 @@ const staffAccounts = [
   ['demo-sha', 'SHA reviewer'], ['demo-agency', 'Agency operator'], ['demo-multi', 'Multi-role operator'],
 ];
 
-export function Login({ session, onLogin }: { session: Session; onLogin: () => void }) {
+export function Login({ session, sessionError, retrySession, onLogin }: {
+  session: Session | null;
+  sessionError: string;
+  retrySession: () => void;
+  onLogin: () => void;
+}) {
   const [portal, setPortal] = useState<Portal>('BENEFICIARY');
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [answer, setAnswer] = useState('');
@@ -49,6 +54,7 @@ export function Login({ session, onLogin }: { session: Session; onLogin: () => v
   }
 
   async function verifyIdentity(fields: IdentityFields, method?: Method) {
+    if (!session) return;
     clearChallenge();
     setBusy(true);
     try {
@@ -65,7 +71,7 @@ export function Login({ session, onLogin }: { session: Session; onLogin: () => v
 
   async function signIn(event: FormEvent) {
     event.preventDefault();
-    if (!challenge || busy) return;
+    if (!session || !challenge || busy) return;
     setError('');
     setBusy(true);
     try {
@@ -99,65 +105,74 @@ export function Login({ session, onLogin }: { session: Session; onLogin: () => v
 
       <section className="auth-card" aria-labelledby="auth-title">
         <h2 id="auth-title">Sign in</h2>
-        <p className="muted auth-description">Choose the workspace you want to open.</p>
-        <div className="role-options" aria-label="Sign-in portal">
-          <button type="button" aria-pressed={portal === 'BENEFICIARY'} disabled={busy}
-            onClick={() => changePortal('BENEFICIARY')}><CircleUserRound size={18} /> Beneficiary</button>
-          <button type="button" aria-pressed={portal === 'OPERATOR'} disabled={busy}
-            onClick={() => changePortal('OPERATOR')}><Building2 size={18} /> Operator</button>
-        </div>
-        {unified && <LinkedSignIn key={portal} portal={portal} onLogin={onLogin} />}
-        <form onSubmit={handleSubmit(fields => verifyIdentity(fields))}>
-          <label htmlFor="identifier">{portal === 'BENEFICIARY' ? 'Demo mobile number' : 'Demo mobile number or user ID'}</label>
-          <div className="input-action">
-            <input id="identifier" {...register('identifier', { onChange: clearChallenge })} autoComplete="off"
-              placeholder={portal === 'BENEFICIARY' ? '10-digit number' : 'demo-operator'}
-              inputMode={portal === 'BENEFICIARY' ? 'numeric' : 'text'} disabled={busy} />
-            <button className="outline" disabled={busy || !validIdentity}>Verify</button>
+        {!session ? (
+          sessionError ? (
+            <div>
+              <p role="alert" className="error">Sign-in is unavailable. {sessionError}</p>
+              <button type="button" className="outline" onClick={retrySession}>Try again</button>
+            </div>
+          ) : <p role="status" className="muted">Connecting to the sign-in service…</p>
+        ) : <>
+          <p className="muted auth-description">Choose the workspace you want to open.</p>
+          <div className="role-options" aria-label="Sign-in portal">
+            <button type="button" aria-pressed={portal === 'BENEFICIARY'} disabled={busy}
+              onClick={() => changePortal('BENEFICIARY')}><CircleUserRound size={18} /> Beneficiary</button>
+            <button type="button" aria-pressed={portal === 'OPERATOR'} disabled={busy}
+              onClick={() => changePortal('OPERATOR')}><Building2 size={18} /> Operator</button>
           </div>
-          {errors.identifier && <p role="alert" className="error">{errors.identifier.message}</p>}
-          {portal === 'BENEFICIARY' ? (
-            <button type="button" className="text-button" disabled={busy}
-              onClick={() => { clearChallenge(); setValue('identifier', '9000000001'); }}>
-              Use sample beneficiary number
-            </button>
-          ) : (
-            <label className="fixture-select">Or select a demo account
-              <select value={staffAccounts.some(([name]) => name === identifier) ? identifier : ''} disabled={busy}
-                onChange={event => { clearChallenge(); setValue('identifier', event.target.value); }}>
-                <option value="">Choose an account</option>
-                {staffAccounts.map(([name, label]) => <option key={name} value={name}>{label}</option>)}
-              </select>
-            </label>
-          )}
-        </form>
-        {challenge && (
-          <form className="challenge-form" onSubmit={signIn}>
-            <label htmlFor="method">Authentication method</label>
-            <select id="method" value={challenge.method} disabled={busy || challenge.methods.length === 1}
-              onChange={event => void verifyIdentity({ identifier }, event.target.value as Method)}>
-              {challenge.methods.map(method => <option key={method} value={method}>{methodNames[method]}</option>)}
-            </select>
-            <label htmlFor="answer">{challenge.method === 'PASSWORD' ? 'Demo password' : 'Demo OTP'}</label>
-            <input id="answer" value={answer} onChange={event => setAnswer(event.target.value)}
-              type={challenge.method === 'PASSWORD' ? 'password' : 'text'} maxLength={challenge.method === 'PASSWORD' ? 72 : 6}
-              inputMode={challenge.method === 'PASSWORD' ? 'text' : 'numeric'} required />
-            {challenge.demoCode ? <p className="field-note">Simulated code <strong>{challenge.demoCode}</strong></p>
-              : <p className="field-note">Sample password <strong>BisDemoPassword!</strong></p>}
-            <CaptchaField digits={challenge.captcha} value={captcha} onChange={setCaptcha} busy={busy}
-              onRefresh={() => void verifyIdentity({ identifier }, challenge.method)} />
-            <button className="primary" disabled={busy || !/^\d{5}$/.test(captcha) ||
-              (challenge.method === 'PASSWORD' ? !answer : !/^\d{6}$/.test(answer))}>
-              {busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} />
-            </button>
+          {unified && <LinkedSignIn key={portal} portal={portal} onLogin={onLogin} />}
+          <form onSubmit={handleSubmit(fields => verifyIdentity(fields))}>
+            <label htmlFor="identifier">{portal === 'BENEFICIARY' ? 'Demo mobile number' : 'Demo mobile number or user ID'}</label>
+            <div className="input-action">
+              <input id="identifier" {...register('identifier', { onChange: clearChallenge })} autoComplete="off"
+                placeholder={portal === 'BENEFICIARY' ? '10-digit number' : 'demo-operator'}
+                inputMode={portal === 'BENEFICIARY' ? 'numeric' : 'text'} disabled={busy} />
+              <button className="outline" disabled={busy || !validIdentity}>Verify</button>
+            </div>
+            {errors.identifier && <p role="alert" className="error">{errors.identifier.message}</p>}
+            {portal === 'BENEFICIARY' ? (
+              <button type="button" className="text-button" disabled={busy}
+                onClick={() => { clearChallenge(); setValue('identifier', '9000000001'); }}>
+                Use sample beneficiary number
+              </button>
+            ) : (
+              <label className="fixture-select">Or select a demo account
+                <select value={staffAccounts.some(([name]) => name === identifier) ? identifier : ''} disabled={busy}
+                  onChange={event => { clearChallenge(); setValue('identifier', event.target.value); }}>
+                  <option value="">Choose an account</option>
+                  {staffAccounts.map(([name, label]) => <option key={name} value={name}>{label}</option>)}
+                </select>
+              </label>
+            )}
           </form>
-        )}
-        {error && <p role="alert" className="error">{error}</p>}
-        {busy && !challenge && <p role="status" className="field-note">Starting verification…</p>}
-        {portal === 'OPERATOR' && <div className="alternate-sign-in">
-          <Link className="help-link" to="/sign-in/csc"><Building2 size={16} /> CSC sign-in</Link>
-        </div>}
-        <p className="privacy-note"><KeyRound size={15} /> Use the sample accounts provided here.</p>
+          {challenge && (
+            <form className="challenge-form" onSubmit={signIn}>
+              <label htmlFor="method">Authentication method</label>
+              <select id="method" value={challenge.method} disabled={busy || challenge.methods.length === 1}
+                onChange={event => void verifyIdentity({ identifier }, event.target.value as Method)}>
+                {challenge.methods.map(method => <option key={method} value={method}>{methodNames[method]}</option>)}
+              </select>
+              <label htmlFor="answer">{challenge.method === 'PASSWORD' ? 'Demo password' : 'Demo OTP'}</label>
+              <input id="answer" value={answer} onChange={event => setAnswer(event.target.value)}
+                type={challenge.method === 'PASSWORD' ? 'password' : 'text'} maxLength={challenge.method === 'PASSWORD' ? 72 : 6}
+                inputMode={challenge.method === 'PASSWORD' ? 'text' : 'numeric'} required />
+              {challenge.demoCode ? <p className="field-note">Simulated code <strong>{challenge.demoCode}</strong></p>
+                : <p className="field-note">Sample password <strong>BisDemoPassword!</strong></p>}
+              <CaptchaField digits={challenge.captcha} value={captcha} onChange={setCaptcha} busy={busy}
+                onRefresh={() => void verifyIdentity({ identifier }, challenge.method)} />
+              <button className="primary" disabled={busy || !/^\d{5}$/.test(captcha) ||
+                (challenge.method === 'PASSWORD' ? !answer : !/^\d{6}$/.test(answer))}>
+                {busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} />
+              </button>
+            </form>
+          )}
+          {error && <p role="alert" className="error">{error}</p>}
+          {busy && !challenge && <p role="status" className="field-note">Starting verification…</p>}
+          {portal === 'OPERATOR' && <div className="alternate-sign-in">
+            <Link className="help-link" to="/sign-in/csc"><Building2 size={16} /> CSC sign-in</Link>
+          </div>}
+          <p className="privacy-note"><KeyRound size={15} /> Use the sample accounts provided here.</p>
+        </>}
       </section>
     </div>
   );

@@ -10,7 +10,9 @@ This final-year CSE project uses a PM-JAY application to study FIDO2/WebAuthn pa
 
 ## Combined website
 
-The unified build opens the BIS workflows at `/` with SecureTrust passkey sign-in, account security, recovery, card scanning, case audit and monitoring embedded in the same React application. Linked accounts have one sign-in and use their assigned BIS roles. The standalone setup below is available for Task 1 maintenance. [Unified setup](docs/DEPLOYMENT.md#combined-website) · [Integration reports](INTEGRATION_COMPLETION_REPORT.md)
+The unified build opens the BIS workflows at `/` with SecureTrust passkey sign-in, account security, recovery, card scanning, case audit and monitoring embedded in the same React application. Linked accounts have one sign-in and use their assigned BIS roles. The standalone setup below is available for Task 1 maintenance. [Root preview and local startup](docs/LOCAL_STARTUP.md) · [Unified setup](docs/DEPLOYMENT.md#combined-website) · [Integration reports](INTEGRATION_COMPLETION_REPORT.md)
+
+PostgreSQL is the migration target. The isolated rehearsal configuration does not change the current MySQL runtime or migrate any data.
 
 ## Quick Start
 

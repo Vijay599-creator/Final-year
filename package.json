@@ -1,0 +1,12 @@
+{
+  "name": "pmjay-securetrust-portal",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "node scripts/portal.cjs dev",
+    "build": "node scripts/portal.cjs build",
+    "setup:local": "node scripts/portal.cjs setup",
+    "start": "node scripts/portal.cjs start"
+  }
+}

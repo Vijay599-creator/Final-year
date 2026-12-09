@@ -114,14 +114,8 @@ function App() {
                 <LogOut size={17} /> {signingOut ? 'Signing out…' : 'Sign out'}
               </button>
             </section>
-          ) : session ? (
-            <Login session={session} onLogin={() => void reload()} />
           ) : (
-            <section className="workspace-card" aria-live="polite">
-              <h1>{error ? 'Sign-in unavailable' : 'Opening the workflow lab…'}</h1>
-              {error && <><p role="alert" className="error">{error}</p>
-                <button className="outline" onClick={() => void reload()}>Try again</button></>}
-            </section>
+            <Login session={session} sessionError={error} retrySession={() => void reload()} onLogin={() => void reload()} />
           )} />
           <Route path="/sign-in/csc" element={session?.user ? <Navigate to="/" replace /> : session ? (
             <CscSignIn session={session} onLogin={() => void reload()} />
