@@ -1,0 +1,11 @@
+# SecureTrust ledger cutover check
+
+This check is for a side-by-side PostgreSQL rehearsal, not a live migration or an API endpoint. It checks that imported ledger rows still reproduce the verified MySQL source tip. The current API continues to read and write MySQL.
+
+1. Quiesce authorized source writers and the BIS audit worker. Verify the source chain with no unanchored SecureTrust events; separately reconcile pending BIS outbox rows. Record the source block index and hash in restricted storage outside both database trust boundaries. Do not take the expected tip from the imported database.
+2. Import the audit tables using the original IDs, block index, digest version, hashes, details text, and timestamps. Preserve the MySQL-rendered JSON text exactly, along with nulls and the source time interpretation. PostgreSQL UUID output normalizes textual form; if it changes a hashed source identifier, the check fails and the import needs a compatibility mapping. Do not rewrite old hashes to make a check pass.
+3. The read-only [PostgreSQL export](../backend/database/postgres/export_ledger.sql) emits a header and one JSON object per block, in ledger order, using one repeatable-read snapshot. The [CI workflow](../.github/workflows/securetrust-postgres.yml) records the psql and Node invocation contract. The [offline verifier](../backend/scripts/verifyLedger.js) reads evidence on standard input and takes the trusted source index and hash as arguments. Require both the export and the verifier to exit successfully. A mismatch, unsupported digest version, missing head, or unanchored event blocks cutover.
+
+The evidence contains audit actor and request context, including IP, user agent and event details where recorded. Use a restricted migration or audit account. Do not send evidence to public CI artifacts or application logs. Process it in the restricted environment; persist it only under an approved retention and encryption policy. The verifier prints only block counts and the verified tip on success.
+
+Version 1 does not cover all event fields. A successful check covers only each recorded version's digest inputs. This check does not verify other imported tables, pending BIS outbox delivery, production permissions, or the integrity of the source before its checkpoint was captured. Run those checks separately before enabling writes.

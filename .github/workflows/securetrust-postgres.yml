@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'backend/database/**'
+      - 'backend/scripts/verifyLedger.js'
+      - 'backend/services/auditDigests.js'
+      - 'backend/tests/ledgerEvidence.test.js'
       - '.github/workflows/securetrust-postgres.yml'
 
 permissions:
@@ -32,7 +35,16 @@ jobs:
       PGPASSWORD: securetrust_ci_disposable
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Create and check the disposable schema
         run: |
           psql -X -v ON_ERROR_STOP=1 -f backend/database/postgres/001_securetrust_schema.sql
           psql -X -v ON_ERROR_STOP=1 -f backend/database/postgres/check_schema.sql
+      - name: Check ledger evidence
+        run: |
+          set -o pipefail
+          node --test backend/tests/ledgerEvidence.test.js
+          psql -X -qAt -v ON_ERROR_STOP=1 -f backend/database/postgres/export_ledger.sql \
+            | node backend/scripts/verifyLedger.js 0 0000000000000000000000000000000000000000000000000000000000000000
