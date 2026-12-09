@@ -58,9 +58,11 @@ The read-only [`ledger_snapshot.sql`](../backend/database/postgres/ledger_snapsh
 
 ## Backup and cutover boundary
 
-### Synthetic MySQL restore rehearsal
+### Synthetic MySQL restore and PostgreSQL ledger import
 
-The [MySQL backup and restore workflow](../.github/workflows/mysql-backup-rehearsal.yml) uses two fresh MySQL 8.0 instances. In GitHub Actions, select **MySQL backup and restore rehearsal** and use **Run workflow** once the workflow is available on the default branch. The source uses the checked-in SecureTrust migrations and BIS Flyway migrations. Scheduled events are off and the BIS service is stopped before the backup. The workflow restores a single transaction-consistent logical dump of both schemas into the separate instance, compares ordered logical dumps, checks the linked account, active card and its download, and confirms one pending and one anchored outbox event. It independently verifies the nonempty ledger on both instances and compares the restored tip with the checkpoint taken before backup. Temporary SQL files and checkpoints are private to the job and are not uploaded.
+The [MySQL backup and restore workflow](../.github/workflows/mysql-backup-rehearsal.yml) uses two fresh MySQL 8.0 instances. In GitHub Actions, select **MySQL backup and restore rehearsal** and use **Run workflow** once it is available on the default branch. The source uses the checked-in SecureTrust and BIS migrations. Scheduled events are off and the BIS service is stopped before backup. The workflow restores one transaction-consistent logical dump of both schemas, compares the ordered dumps, and checks linked identities, card history, and pending and anchored outbox events. It verifies both MySQL ledgers against the checkpoint recorded before backup.
+
+The workflow then imports only the restored SecureTrust audit events, blocks, and head into disposable PostgreSQL 17. It verifies historical v1 and v2 hashes against the original MySQL checkpoint before commit and again after commit. A deliberately altered v2 event must fail verification and roll back before the valid import can succeed. Temporary dumps, ledger snapshots, and checkpoints are private to the job and are not uploaded. This does not import accounts, credentials, cards, or BIS outbox rows into PostgreSQL.
 
 ### Before an approved cutover
 
