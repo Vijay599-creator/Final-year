@@ -1,0 +1,5 @@
+BIS Workflow Lab
+DEMONSTRATION SUPPORTING DOCUMENT
+This fixture contains synthetic data for a family addition exercise.
+Record reference: DEMO-DOC-001
+Use only in the independent demonstration.

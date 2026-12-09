@@ -1,0 +1,3 @@
+package lab.bis;
+
+enum CaseKind { BENEFICIARY_EKYC, IDENTITY_LINK, FAMILY_ADDITION }
