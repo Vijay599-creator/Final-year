@@ -28,7 +28,13 @@ Start the Java BIS service in standalone mode (empty `BIS_CONTEXT_PATH`) with th
 
 Flyway creates the `bis` schema and Hibernate validates the account mapping on startup. Use the standalone BIS Vite app (port 5174) to try the synthetic workflows. The [BIS PostgreSQL regression workflow](../.github/workflows/bis-postgres.yml) builds Java and runs the existing BIS Playwright suite against a fresh PostgreSQL service. A healthy database alone does not prove these workflows pass.
 
-The unified stack **still requires MySQL**: the Express API and its cross-schema audit bridge have not been ported. Do not mix the standalone PostgreSQL profile with the unified MySQL gateway. PostgreSQL schema creation does not import any existing MySQL records. PostgreSQL string comparisons are not assumed to match the source MySQL collation; compare lookup behavior with the expected contract during rehearsal.
+## SecureTrust PostgreSQL schema rehearsal
+
+[The SecureTrust baseline](../backend/database/postgres/001_securetrust_schema.sql) creates a separate `securetrust` schema in a fresh PostgreSQL rehearsal database. It runs as a single transaction, refuses to overwrite an existing schema, and seeds only the empty ledger head. The separate [schema check workflow](../.github/workflows/securetrust-postgres.yml) applies the baseline in a disposable database and rolls back its synthetic test writes.
+
+The unified stack **still requires MySQL**: the Express connection pool, transaction semantics, SQL queries and cross-schema audit bridge have not been ported. Do not point Express at the rehearsal database or mix the standalone PostgreSQL profile with the unified MySQL gateway. Schema initialization is not a data import. The port must explicitly normalize account lookups to match the PostgreSQL uniqueness rules, map native UUIDs and booleans, and replace the MySQL cleanup event with a separately scoped retention job. Check lookup behavior against the source collation before import.
+
+For historical ledger blocks, retain the exact MySQL digest inputs, including the database-rendered JSON text, time representation and identifier text. PostgreSQL `json` can retain the imported JSON representation; this alone does not guarantee the historical hashes will verify. Reconcile event and tip hashes before enabling writes. A schema check is not proof of ledger compatibility.
 
 ## Backup and cutover boundary
 

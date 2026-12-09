@@ -1,0 +1,38 @@
+name: SecureTrust PostgreSQL schema
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'backend/database/**'
+      - '.github/workflows/securetrust-postgres.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: securetrust_ci
+          POSTGRES_USER: securetrust_ci
+          POSTGRES_PASSWORD: securetrust_ci_disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd 'pg_isready -U securetrust_ci -d securetrust_ci'
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGDATABASE: securetrust_ci
+      PGUSER: securetrust_ci
+      PGPASSWORD: securetrust_ci_disposable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create and check the disposable schema
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f backend/database/postgres/001_securetrust_schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f backend/database/postgres/check_schema.sql
