@@ -1,6 +1,12 @@
 name: SecureTrust PostgreSQL runtime
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'task-2-bis/backend/src/main/resources/db/postgres*/**'
+      - '.github/workflows/securetrust-postgres.yml'
   pull_request:
     paths:
       - 'backend/**'
