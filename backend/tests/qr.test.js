@@ -104,6 +104,14 @@ test('single-use QR issuance and verification through Express and MySQL', {
       if (expected) assert.deepEqual(Object.keys(results[0]).sort(), ['full_name', 'id', 'state_code', 'status']);
     }
 
+    const literalWildcard = `/operator/search-beneficiary?query=${encodeURIComponent(beneficiaryName + '%')}`;
+    const literalResults = await request('GET', literalWildcard, undefined, operator.token);
+    assert.equal(literalResults.status, 200);
+    assert.deepEqual((await literalResults.json()).results, []);
+
+    await issued();
+    await expectCode(await verify(active.rawPayload), 409, 'QR_ALREADY_USED');
+
     await db.execute('UPDATE qr_verifications SET verified_at = CURRENT_DATE() - INTERVAL 1 SECOND WHERE id = ?', [
       result.verificationId,
     ]);

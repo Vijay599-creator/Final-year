@@ -71,18 +71,19 @@ async function generateBeneficiaryQr(userId) {
 
   await inTransaction(async (connection) => {
     await lockAccount(connection, userId, ['beneficiary']);
+    const now = new Date(Date.now());
     await connection.execute(
-      `UPDATE qr_tokens qt
-       LEFT JOIN qr_verifications qv ON qv.qr_token_id = qt.id
-       SET qt.revoked_at = CURRENT_TIMESTAMP
-       WHERE qt.user_id = ? AND qt.purpose = 'card_verification'
-         AND qt.revoked_at IS NULL AND qt.expires_at > CURRENT_TIMESTAMP AND qv.id IS NULL`,
-      [userId]
+      `UPDATE qr_tokens
+       SET revoked_at = ?
+       WHERE user_id = ? AND purpose = 'card_verification'
+         AND revoked_at IS NULL AND expires_at > ?
+         AND NOT EXISTS (SELECT 1 FROM qr_verifications qv WHERE qv.qr_token_id = qr_tokens.id)`,
+      [now, userId, now]
     );
     await connection.execute(
       `INSERT INTO qr_tokens (id, user_id, token_id, token_hash, purpose, expires_at)
-       VALUES (?, ?, ?, ?, 'card_verification', FROM_UNIXTIME(?))`,
-      [randomUUID(), userId, tokenId, storedSignatureHash(signature), expiry]
+       VALUES (?, ?, ?, ?, 'card_verification', ?)`,
+      [randomUUID(), userId, tokenId, storedSignatureHash(signature), new Date(expiry * 1000)]
     );
   });
 
@@ -110,22 +111,21 @@ async function verifyQrToken(value, actorId) {
     // Lock the beneficiary before the token, as issuance does.
     const beneficiary = await lockAccount(connection, owners[0].user_id, ['beneficiary']);
     const [tokens] = await connection.execute(
-      `SELECT id, user_id, token_hash, revoked_at, UNIX_TIMESTAMP(expires_at) AS expiry,
-              expires_at <= CURRENT_TIMESTAMP AS expired
+      `SELECT id, user_id, token_hash, revoked_at, expires_at
        FROM qr_tokens WHERE token_id = ? AND purpose = 'card_verification' FOR UPDATE`,
       [tokenId]
     );
     const token = tokens[0];
     if (!token || token.user_id !== beneficiary.id) throw qrError(404, 'TOKEN_NOT_FOUND', 'This QR is unavailable.');
 
-    const expiry = Number(token.expiry);
-    const signature = signToken(key, tokenId, beneficiary.id, expiry);
-    if (exp !== expiry * 1000 || !timingSafeEqual(Buffer.from(sig, 'hex'), signature) ||
+    const expiryMs = token.expires_at.getTime();
+    const signature = signToken(key, tokenId, beneficiary.id, expiryMs / 1000);
+    if (exp !== expiryMs || !timingSafeEqual(Buffer.from(sig, 'hex'), signature) ||
       token.token_hash !== storedSignatureHash(signature)) {
       throw qrError(400, 'SIGNATURE_MISMATCH', 'QR signature verification failed.');
     }
     if (token.revoked_at) throw qrError(403, 'TOKEN_REVOKED', 'This QR was revoked. Ask for a new code.');
-    if (token.expired) throw qrError(410, 'QR_EXPIRED', 'This QR expired. Ask for a new code.');
+    if (expiryMs <= Date.now()) throw qrError(410, 'QR_EXPIRED', 'This QR expired. Ask for a new code.');
 
     const [existing] = await connection.execute(
       'SELECT id FROM qr_verifications WHERE qr_token_id = ? FOR UPDATE',

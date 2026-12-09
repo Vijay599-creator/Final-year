@@ -44,25 +44,26 @@ async function enroll(userId, commitment, auditMeta, sessionId, assertion, envel
     );
     if (previous.length) return 'duplicate';
 
+    const now = new Date(Date.now());
     if (!envelope) {
       const [[protectedEnrollment]] = await connection.execute(
         `SELECT 1 FROM recovery_files f JOIN recovery_enrollments e
            ON e.user_id = f.user_id AND e.commitment = f.commitment
          WHERE f.user_id = ? AND e.revoked_at IS NULL AND e.consumed_at IS NULL
-           AND e.expires_at > UTC_TIMESTAMP(6) LIMIT 1`,
-        [userId]
+           AND e.expires_at > ? LIMIT 1`,
+        [userId, now]
       );
       if (protectedEnrollment) return 'protected_file_required';
     }
 
+    const expiresAt = new Date(now.getTime() + ENROLLMENT_DAYS * 86_400_000);
     await connection.execute(
-      'UPDATE recovery_enrollments SET revoked_at = UTC_TIMESTAMP(6) WHERE user_id = ? AND revoked_at IS NULL',
-      [userId]
+      'UPDATE recovery_enrollments SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
+      [now, userId]
     );
     await connection.execute(
-      `INSERT INTO recovery_enrollments (user_id, commitment, expires_at)
-       VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? DAY))`,
-      [userId, digest, ENROLLMENT_DAYS]
+      `INSERT INTO recovery_enrollments (user_id, commitment, expires_at) VALUES (?, ?, ?)`,
+      [userId, digest, expiresAt]
     );
     if (envelope) {
       await connection.execute(
@@ -81,7 +82,7 @@ async function recover(identifier, proof, { ipAddress, userAgent }) {
   return inTransaction(async (connection) => {
     const [accounts] = await connection.execute(
       `SELECT id, role, full_name FROM users
-       WHERE (username = ? OR email = ?) AND status = 'active'
+       WHERE (LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)) AND status = 'active'
          AND role IN ('hospital_operator', 'admin')
        LIMIT 2 FOR UPDATE`,
       [identifier, identifier]
@@ -91,18 +92,18 @@ async function recover(identifier, proof, { ipAddress, userAgent }) {
 
     const [enrollments] = await connection.execute(
       `SELECT commitment FROM recovery_enrollments
-       WHERE user_id = ? AND revoked_at IS NULL AND consumed_at IS NULL
-         AND expires_at > UTC_TIMESTAMP(6)
+       WHERE user_id = ? AND revoked_at IS NULL AND consumed_at IS NULL AND expires_at > ?
        FOR UPDATE`,
-      [user.id]
+      [user.id, new Date(Date.now())]
     );
     if (enrollments.length !== 1 || !timingSafeEqual(digest, enrollments[0].commitment)) return null;
 
+    const consumedAt = new Date(Date.now());
     const [result] = await connection.execute(
-      `UPDATE recovery_enrollments SET consumed_at = UTC_TIMESTAMP(6)
+      `UPDATE recovery_enrollments SET consumed_at = ?
        WHERE user_id = ? AND commitment = ? AND revoked_at IS NULL
-         AND consumed_at IS NULL AND expires_at > UTC_TIMESTAMP(6)`,
-      [user.id, digest]
+         AND consumed_at IS NULL AND expires_at > ?`,
+      [consumedAt, user.id, digest, consumedAt]
     );
     if (result.affectedRows !== 1) return null;
 
@@ -127,8 +128,8 @@ async function findRecoveredFile(userId, commitment) {
     `SELECT f.envelope FROM recovery_files f
      JOIN recovery_enrollments e ON e.user_id = f.user_id AND e.commitment = f.commitment
      WHERE f.user_id = ? AND f.commitment = ? AND e.consumed_at IS NOT NULL
-       AND e.revoked_at IS NULL AND e.expires_at > UTC_TIMESTAMP(6)`,
-    [userId, Buffer.from(commitment, 'hex')]
+       AND e.revoked_at IS NULL AND e.expires_at > ?`,
+    [userId, Buffer.from(commitment, 'hex'), new Date(Date.now())]
   );
   return file?.envelope.toString('base64url');
 }

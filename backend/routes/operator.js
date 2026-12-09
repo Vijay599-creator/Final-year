@@ -19,7 +19,7 @@ router.get('/dashboard', async (req, res, next) => {
   try {
     const staffId = req.user.sub;
     const [verifications] = await db.execute(
-      'SELECT COUNT(*) AS total FROM qr_verifications WHERE operator_id = ? AND verified_at >= CURRENT_DATE()',
+      'SELECT COUNT(*) AS total FROM qr_verifications WHERE operator_id = ? AND verified_at >= CURRENT_DATE',
       [staffId]
     );
     const ownEvents = req.user.role === 'hospital_operator';
@@ -42,16 +42,17 @@ router.get('/search-beneficiary', requireRole(...qrRoles), async (req, res, next
       return res.status(400).json({ error: 'Enter 2–100 characters of the beneficiary name.' });
     }
 
+    const pattern = `%${query.replace(/[!%_]/g, '!$&')}%`;
     const [results] = await db.execute(
       `SELECT u.id, u.full_name, u.state_code, u.status FROM users u
-       WHERE u.role = 'beneficiary' AND u.status = 'active' AND LOCATE(?, u.full_name) > 0
+       WHERE u.role = 'beneficiary' AND u.status = 'active' AND LOWER(u.full_name) LIKE LOWER(?) ESCAPE '!'
          AND EXISTS (
            SELECT 1 FROM qr_verifications qv
            JOIN qr_tokens qt ON qt.id = qv.qr_token_id
-           WHERE qv.operator_id = ? AND qv.verified_at >= CURRENT_DATE() AND qt.user_id = u.id
+           WHERE qv.operator_id = ? AND qv.verified_at >= CURRENT_DATE AND qt.user_id = u.id
          )
        ORDER BY u.full_name, u.id LIMIT 10`,
-      [query, req.user.sub]
+      [pattern, req.user.sub]
     );
     return res.json({ results });
   } catch (err) {
