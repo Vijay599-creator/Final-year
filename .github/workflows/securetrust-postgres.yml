@@ -1,12 +1,10 @@
-name: SecureTrust PostgreSQL schema and ledger
+name: SecureTrust PostgreSQL runtime
 on:
   workflow_dispatch:
   pull_request:
     paths:
-      - 'backend/database/**'
-      - 'backend/services/auditDigests.js'
-      - 'backend/services/blockchainAuditService.js'
-      - 'backend/tests/postgresLedger.test.js'
+      - 'backend/**'
+      - 'task-2-bis/backend/src/main/resources/db/postgres*/**'
       - '.github/workflows/securetrust-postgres.yml'
 
 permissions:
@@ -33,6 +31,7 @@ jobs:
       PGDATABASE: securetrust_ci
       PGUSER: securetrust_ci
       PGPASSWORD: securetrust_ci_disposable
+      SECURETRUST_POSTGRES_URL: postgresql://securetrust_ci:securetrust_ci_disposable@127.0.0.1:5432/securetrust_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,3 +48,11 @@ jobs:
           genesis=$(printf '%064d' 0)
           psql -XAt -v ON_ERROR_STOP=1 -f backend/database/postgres/ledger_snapshot.sql |
             node backend/database/postgres/verify_ledger.js 0 "$genesis"
+      - name: Check Express runtime and BIS outbox
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA bis'
+          PGOPTIONS='-c search_path=bis,pg_catalog' psql -X -v ON_ERROR_STOP=1 \
+            -f task-2-bis/backend/src/main/resources/db/postgres/V1__bis_schema.sql \
+            -f task-2-bis/backend/src/main/resources/db/postgres-demo/V2__synthetic_fixtures.sql
+          npm ci --prefix backend
+          PMJAY_TEST_POSTGRES=1 node --test backend/tests/postgresRuntime.test.js

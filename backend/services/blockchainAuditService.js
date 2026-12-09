@@ -6,9 +6,14 @@ const inTransaction = require('../config/inTransaction');
 const { GENESIS_HASH, CURRENT_VERSION, eventHash, blockHash, checkChain } = require('./auditDigests');
 
 const SYNC_BATCH_SIZE = 200;
+const postgres = db.dialect === 'postgres';
+const textType = postgres ? 'TEXT' : 'CHAR';
+const epoch = (column) => postgres ? `trim_scale(extract(epoch FROM ${column}))::text` : `UNIX_TIMESTAMP(${column})`;
+const details = postgres ? 'e.details::text' : 'CAST(e.details AS CHAR CHARACTER SET utf8mb4)';
 const EVENT_FIELDS = `e.id AS event_id, e.user_id, e.event_type, e.auth_method, e.ip_address, e.user_agent,
-  CAST(e.details AS CHAR CHARACTER SET utf8mb4) AS event_details,
-  e.created_at AS event_created_at, UNIX_TIMESTAMP(e.created_at) AS event_epoch`;
+  ${details} AS event_details, e.created_at AS event_created_at, ${epoch('e.created_at')} AS event_epoch`;
+// PostgreSQL serializes appends on the head row; append-only tables need no row locks.
+const shareLock = postgres ? '' : ' FOR SHARE';
 
 function chainUnavailable() {
   return Object.assign(new Error('Audit ledger head is missing or inconsistent.'), { statusCode: 503 });
@@ -16,7 +21,7 @@ function chainUnavailable() {
 
 async function readHead(connection, lock = false) {
   const [[head]] = await connection.execute(
-    `SELECT CAST(last_block_index AS CHAR) AS last_block_index, last_block_hash, UNIX_TIMESTAMP() AS block_epoch
+    `SELECT CAST(last_block_index AS ${textType}) AS last_block_index, last_block_hash
      FROM audit_chain_head WHERE id = 1${lock ? ' FOR UPDATE' : ''}`
   );
   if (!head) throw chainUnavailable();
@@ -26,8 +31,8 @@ async function readHead(connection, lock = false) {
 async function appendBlock(connection, eventId) {
   const head = await readHead(connection, true);
   const [[tip]] = await connection.execute(
-    `SELECT CAST(b.block_index AS CHAR) AS block_index, b.block_hash
-     FROM audit_blocks b ORDER BY b.block_index DESC LIMIT 1 FOR SHARE`
+    `SELECT CAST(b.block_index AS ${textType}) AS block_index, b.block_hash
+     FROM audit_blocks b ORDER BY b.block_index DESC LIMIT 1${shareLock}`
   );
   if ((tip?.block_index ?? '0') !== head.last_block_index ||
     (tip?.block_hash ?? GENESIS_HASH) !== head.last_block_hash) {
@@ -35,32 +40,33 @@ async function appendBlock(connection, eventId) {
   }
 
   const [[existing]] = await connection.execute(
-    'SELECT block_index FROM audit_blocks WHERE event_id = ? FOR SHARE',
+    `SELECT block_index FROM audit_blocks WHERE event_id = ?${shareLock}`,
     [eventId]
   );
   if (existing) return false;
 
   const [[event]] = await connection.execute(
-    `SELECT ${EVENT_FIELDS} FROM audit_log e WHERE e.id = ? FOR SHARE`,
+    `SELECT ${EVENT_FIELDS} FROM audit_log e WHERE e.id = ?${shareLock}`,
     [eventId]
   );
   if (!event) throw chainUnavailable();
 
+  const blockEpoch = Math.floor(Date.now() / 1000);
   const block = {
     digest_version: CURRENT_VERSION,
     block_index: (BigInt(head.last_block_index) + 1n).toString(),
     previous_hash: head.last_block_hash,
     event_hash: eventHash(event, CURRENT_VERSION),
-    block_epoch: head.block_epoch,
+    block_epoch: blockEpoch,
     nonce: '0',
   };
   const digest = blockHash(block);
   await connection.execute(
     `INSERT INTO audit_blocks
        (block_index, event_id, previous_hash, event_hash, block_hash, digest_version, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, FROM_UNIXTIME(?))`,
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [block.block_index, eventId, block.previous_hash, block.event_hash, digest,
-      block.digest_version, block.block_epoch]
+      block.digest_version, new Date(blockEpoch * 1000)]
   );
   await connection.execute(
     'UPDATE audit_chain_head SET last_block_index = ?, last_block_hash = ? WHERE id = 1',
@@ -85,7 +91,7 @@ const UNANCHORED = `FROM audit_log e LEFT JOIN audit_blocks b ON b.event_id = e.
 
 async function countUnanchored(connection) {
   const [[{ total }]] = await connection.execute(`SELECT COUNT(*) AS total ${UNANCHORED}`);
-  return total;
+  return displayIndex(total);
 }
 
 async function syncUnanchoredLogs() {
@@ -111,9 +117,9 @@ async function verifyAuditChain() {
   return inTransaction(async (connection) => {
     const head = await readHead(connection);
     const [blocks] = await connection.execute(
-      `SELECT CAST(b.block_index AS CHAR) AS block_index,
+      `SELECT CAST(b.block_index AS ${textType}) AS block_index,
          b.previous_hash, b.event_hash, b.block_hash, b.digest_version, b.created_at,
-         UNIX_TIMESTAMP(b.created_at) AS block_epoch, CAST(b.nonce AS CHAR) AS nonce, ${EVENT_FIELDS}
+         ${epoch('b.created_at')} AS block_epoch, CAST(b.nonce AS ${textType}) AS nonce, ${EVENT_FIELDS}
        FROM audit_blocks b LEFT JOIN audit_log e ON e.id = b.event_id
        ORDER BY b.block_index`
     );

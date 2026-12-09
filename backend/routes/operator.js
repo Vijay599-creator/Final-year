@@ -29,7 +29,7 @@ router.get('/dashboard', async (req, res, next) => {
        ORDER BY created_at DESC, id DESC LIMIT 10`,
       ownEvents ? [staffId] : []
     );
-    return res.json({ stats: { qrVerificationsToday: verifications[0].total, recentAuditEvents } });
+    return res.json({ stats: { qrVerificationsToday: Number(verifications[0].total), recentAuditEvents } });
   } catch (err) {
     return next(err);
   }

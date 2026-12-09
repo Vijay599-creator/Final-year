@@ -4,8 +4,11 @@ const db = require('./db');
 
 async function inTransaction(work, { readOnly = false } = {}) {
   const connection = await db.getConnection();
+  let releaseError;
   try {
-    if (readOnly) {
+    if (readOnly && db.dialect === 'postgres') {
+      await connection.beginReadOnly();
+    } else if (readOnly) {
       await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
       await connection.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
     } else {
@@ -15,10 +18,15 @@ async function inTransaction(work, { readOnly = false } = {}) {
     await connection.commit();
     return result;
   } catch (error) {
-    await connection.rollback();
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      releaseError = rollbackError;
+    }
     throw error;
   } finally {
-    connection.release();
+    if (releaseError && db.dialect === 'mysql') connection.destroy();
+    else connection.release(releaseError);
   }
 }
 

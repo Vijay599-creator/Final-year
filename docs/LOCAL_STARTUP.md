@@ -32,7 +32,19 @@ Flyway creates the `bis` schema and Hibernate validates the account mapping on s
 
 [The SecureTrust baseline](../backend/database/postgres/001_securetrust_schema.sql) creates a separate `securetrust` schema in a fresh PostgreSQL rehearsal database. It runs as a single transaction, refuses to overwrite an existing schema, and seeds only the empty ledger head. The separate [schema check workflow](../.github/workflows/securetrust-postgres.yml) applies the baseline in a disposable database and rolls back its synthetic test writes.
 
-The unified stack **still requires MySQL**. Authentication, signed QR, and Shamir recovery queries now bind absolute timestamps where they previously relied on MySQL date functions. Keep application and database clocks synchronized and use UTC database sessions. Before enabling PostgreSQL, port the Express pool, transaction and parameter binding, ledger writer and cross-schema audit bridge. Any remaining expiry checks after lock waits must use current time, not PostgreSQL's transaction-start `NOW()`. Replace the MySQL cleanup event with a separately scoped retention job and compare lookup behavior against the source collation before import. Do not point Express at the rehearsal database or mix the standalone PostgreSQL profile with the unified MySQL gateway. Schema initialization is not a data import.
+### Unified PostgreSQL mode (opt-in)
+
+Prepare both schemas in **the same** disposable PostgreSQL database. Apply the SecureTrust baseline as a schema owner and start BIS using the PostgreSQL profile above, with `BIS_CONTEXT_PATH=/bis`. Follow the [combined website setup](DEPLOYMENT.md#combined-website) for the gateway signing keys, frontend build and origin settings, but use these Express database settings instead of the MySQL connection settings:
+
+| Setting | Value |
+| --- | --- |
+| `SECURETRUST_DB_ENGINE` | `postgres` |
+| `SECURETRUST_POSTGRES_URL` | A private PostgreSQL connection URL for the same database used by BIS |
+| `BIS_AUDIT_SCHEMA` | `bis` |
+
+For non-disposable environments, use certificate-verified PostgreSQL connections and separate the migration and application roles. Grant the Express runtime access to the SecureTrust tables it uses, keeping `audit_log` and `audit_blocks` append-only. The bridge also needs schema usage, select access to `bis.workflow_audit_outbox`, and update access to its `anchored_at` column. Both services must share the dedicated BIS gateway secret. PostgreSQL connections use UTC; keep the system clocks synchronized. Use a separately scoped retention job before deployment because the MySQL scheduled cleanup event does not carry over.
+
+Omit `SECURETRUST_DB_ENGINE` to keep the existing MySQL runtime. Do not mix PostgreSQL BIS with MySQL SecureTrust in unified mode. Schema initialization is not a data import, and the PostgreSQL runtime tests do not replace a full browser rehearsal or an independently verified data cutover.
 
 ### Historical ledger verification
 

@@ -1,14 +1,18 @@
 'use strict';
 
 const { timingSafeEqual } = require('node:crypto');
+const db = require('../config/db');
 const inTransaction = require('../config/inTransaction');
 const ledger = require('./blockchainAuditService');
 
 function startBisAuditBridge(app, secret, schema) {
-  if (!/^[A-Za-z0-9_]{1,64}$/.test(schema || '')) {
+  const postgres = db.dialect === 'postgres';
+  const valid = postgres ? /^[A-Za-z0-9_]{1,63}$/ : /^[A-Za-z0-9_]{1,64}$/;
+  if (!valid.test(schema || '')) {
     throw new Error('BIS_AUDIT_SCHEMA must identify the local BIS workflow schema.');
   }
-  const outbox = `\`${schema}\`.workflow_audit_outbox`;
+  const quote = postgres ? '"' : '`';
+  const outbox = `${quote}${schema}${quote}.workflow_audit_outbox`;
   const expected = Buffer.from(secret);
   app.get('/api/audit/workflow-integrity', async (req, res, next) => {
     const received = Buffer.from(req.get('X-Bis-Gateway-Secret') || '');
@@ -38,7 +42,7 @@ function startBisAuditBridge(app, secret, schema) {
           await ledger.appendAuditEvent(connection, {
             id: event.id, eventType: event.event_type, details: { workflowReference: event.request_ref },
           });
-          await connection.execute(`UPDATE ${outbox} SET anchored_at = UTC_TIMESTAMP(6) WHERE id = ?`, [event.id]);
+          await connection.execute(`UPDATE ${outbox} SET anchored_at = ? WHERE id = ?`, [new Date(), event.id]);
         }
       });
       failed = false;
@@ -50,6 +54,7 @@ function startBisAuditBridge(app, secret, schema) {
     }
   }, 2000);
   timer.unref();
+  return () => clearInterval(timer);
 }
 
 module.exports = { startBisAuditBridge };
