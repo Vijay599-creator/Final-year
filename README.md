@@ -12,12 +12,12 @@ This final-year CSE project uses a PM-JAY application to study FIDO2/WebAuthn pa
 
 The unified build opens the BIS workflows at `/` with SecureTrust passkey sign-in, account security, recovery, card scanning, case audit and monitoring embedded in the same React application. Linked accounts have one sign-in and use their assigned BIS roles. The standalone setup below is available for Task 1 maintenance. [Root preview and local startup](docs/LOCAL_STARTUP.md) · [Unified setup](docs/DEPLOYMENT.md#combined-website) · [Integration reports](INTEGRATION_COMPLETION_REPORT.md)
 
-[Unified PostgreSQL mode](docs/LOCAL_STARTUP.md#unified-postgresql-mode-opt-in) is available for rehearsal. Existing installations continue using MySQL by default, and enabling PostgreSQL does not import any existing data.
+[Unified PostgreSQL mode](docs/LOCAL_STARTUP.md#unified-postgresql-mode-opt-in) is available for rehearsal. Existing installations continue using MySQL by default, and enabling PostgreSQL does not import any existing data. See the [standalone role expansion and disposable database checks](docs/PHASE_18_STATUS.md) for the roles-only migrations and verification limits.
 
 ## Quick Start
 
 1. **Database Setup**:
-   - For a fresh MySQL 8.0 database, apply `backend/database/schema.sql`, `backend/database/schema_phase17.sql`, `backend/database/migration_recovery_enrollment.sql`, `backend/database/migration_qr_verification.sql`, `backend/database/migration_audit_chain_integrity.sql`, `backend/database/migration_recovery_files.sql`, and `backend/database/migration_otp_attempt_limits.sql` in that order.
+   - For a fresh MySQL 8.0 database, apply `backend/database/schema.sql`, `backend/database/schema_phase17.sql`, `backend/database/migration_recovery_enrollment.sql`, `backend/database/migration_qr_verification.sql`, `backend/database/migration_audit_chain_integrity.sql`, `backend/database/migration_recovery_files.sql`, and `backend/database/migration_otp_attempt_limits.sql` in that order. Then apply `backend/database/migration_staff_roles.sql` for the expanded standalone roles.
    - For an existing `pmjay_platform` database, verify which SQL files have already been applied, back up the database, and apply the outstanding additive migrations before starting the updated backend.
 2. **Backend Configuration**:
    - Copy `backend/.env.example` (or `backend/.env.production.example`) to `backend/.env` and set strong random secrets and MySQL credentials.

@@ -36,6 +36,28 @@ test('PostgreSQL readiness, registration, serialized ledger writes and BIS ancho
   if (!server.listening) await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}`;
   assert.equal((await fetch(`${origin}/ready`)).status, 200);
+
+  await t.test('expanded staff roles persist and dashboard activity stays account-scoped', async () => {
+    const { issueTokens } = require('../services/authService');
+    const reviewer = { id: randomUUID(), role: 'isa_approver' };
+    const otherId = randomUUID();
+    await db.execute('INSERT INTO users (id, role, full_name) VALUES (?, ?, ?), (?, ?, ?)',
+      [reviewer.id, reviewer.role, 'Synthetic ISA', otherId, 'sha_approver', 'Synthetic SHA']);
+    await inTransaction(async (connection) => {
+      await ledger.appendAuditEvent(connection, { userId: reviewer.id, eventType: 'synthetic_isa_activity' });
+      await ledger.appendAuditEvent(connection, { userId: otherId, eventType: 'synthetic_sha_activity' });
+    });
+    const { accessToken } = await issueTokens(reviewer);
+    const response = await fetch(`${origin}/api/roles/dashboard?userId=${otherId}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const body = await response.json();
+    assert.equal(body.roleTitle, 'ISA Approver');
+    assert.deepEqual(body.recentActivity.map(({ event_type }) => event_type), ['synthetic_isa_activity']);
+  });
+
   const registration = await fetch(`${origin}/api/auth/register`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fullName: 'Synthetic Account', username: `test-${randomUUID()}` }),

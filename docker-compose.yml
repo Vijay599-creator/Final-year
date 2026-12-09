@@ -10,7 +10,7 @@ services:
       MYSQL_USER: pmjay
       MYSQL_PASSWORD: ${DB_PASSWORD:-pmjaypassword}
     ports:
-      - "${DB_PORT:-3306}:3306"
+      - "127.0.0.1:${DB_PORT:-3306}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./backend/database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
@@ -20,7 +20,7 @@ services:
       - ./backend/database/migration_audit_chain_integrity.sql:/docker-entrypoint-initdb.d/05_audit_chain.sql
       - ./backend/database/migration_recovery_files.sql:/docker-entrypoint-initdb.d/06_recovery_files.sql
       - ./backend/database/migration_otp_attempt_limits.sql:/docker-entrypoint-initdb.d/07_otp_limits.sql
-      - ./backend/database/migration_new_roles_and_integrations.sql:/docker-entrypoint-initdb.d/08_new_roles.sql
+      - ./backend/database/migration_staff_roles.sql:/docker-entrypoint-initdb.d/08_new_roles.sql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 10s
@@ -46,7 +46,7 @@ services:
       WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS:-http://localhost:5173}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
     ports:
-      - "${BACKEND_PORT:-3001}:3001"
+      - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
     depends_on:
       mysql:
         condition: service_healthy
@@ -62,7 +62,7 @@ services:
     environment:
       VITE_API_URL: http://localhost:3001/api
     ports:
-      - "${FRONTEND_PORT:-5173}:5173"
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:
       - backend
     volumes:
