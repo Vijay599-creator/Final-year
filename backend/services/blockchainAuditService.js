@@ -1,46 +1,14 @@
 'use strict';
 
-const { createHash, randomUUID } = require('node:crypto');
+const { randomUUID } = require('node:crypto');
 const db = require('../config/db');
 const inTransaction = require('../config/inTransaction');
+const { GENESIS_HASH, CURRENT_VERSION, eventHash, blockHash, checkChain } = require('./auditDigests');
 
-const GENESIS_HASH = '0'.repeat(64);
-const CURRENT_VERSION = 2;
 const SYNC_BATCH_SIZE = 200;
 const EVENT_FIELDS = `e.id AS event_id, e.user_id, e.event_type, e.auth_method, e.ip_address, e.user_agent,
   CAST(e.details AS CHAR CHARACTER SET utf8mb4) AS event_details,
   e.created_at AS event_created_at, UNIX_TIMESTAMP(e.created_at) AS event_epoch`;
-
-function hash(value) {
-  return createHash('sha256').update(value).digest('hex');
-}
-
-function eventHash(event, version) {
-  if (version === 1) {
-    return hash(JSON.stringify({
-      eventId: event.event_id,
-      userId: event.user_id ? hash(event.user_id) : 'anonymous',
-      eventType: event.event_type,
-      authMethod: event.auth_method || 'none',
-      timestamp: event.event_created_at.toISOString(),
-    }));
-  }
-
-  return hash(JSON.stringify([
-    version, event.event_id, event.user_id, event.event_type, event.auth_method,
-    event.ip_address, event.user_agent, event.event_details, String(event.event_epoch),
-  ]));
-}
-
-function blockHash(block) {
-  if (block.digest_version === 1) {
-    return hash(`${block.block_index}:${block.previous_hash}:${block.event_hash}:${block.created_at.toISOString()}`);
-  }
-  return hash(JSON.stringify([
-    block.digest_version, block.block_index, block.previous_hash, block.event_hash,
-    String(block.block_epoch), block.nonce,
-  ]));
-}
 
 function chainUnavailable() {
   return Object.assign(new Error('Audit ledger head is missing or inconsistent.'), { statusCode: 503 });
@@ -156,33 +124,10 @@ async function verifyAuditChain() {
       verifiedAt: new Date().toISOString(),
     };
 
-    const failure = (status, reason, index) => ({
-      ...summary, isValid: false, status, reason, brokenAtBlock: index ? displayIndex(index) : undefined,
-    });
-
-    let previousHash = GENESIS_HASH;
-    let previousIndex = '0';
-    for (const block of blocks) {
-      const index = block.block_index;
-      if (block.previous_hash !== previousHash ||
-        (block.digest_version === CURRENT_VERSION && BigInt(index) !== BigInt(previousIndex) + 1n)) {
-        return failure('TAMPER_DETECTED_CHAIN_BROKEN', 'A block does not follow the previous block.', index);
-      }
-      if (block.digest_version !== 1 && block.digest_version !== CURRENT_VERSION) {
-        return failure('UNSUPPORTED_DIGEST_VERSION', 'The block digest version is unsupported.', index);
-      }
-      if (!block.event_id || eventHash(block, block.digest_version) !== block.event_hash) {
-        return failure('TAMPER_DETECTED_EVENT_MUTATED', 'An audit event is missing or has changed.', index);
-      }
-      if (blockHash(block) !== block.block_hash) {
-        return failure('TAMPER_DETECTED_BLOCK_HASH_INVALID', 'A block hash is inconsistent.', index);
-      }
-      previousHash = block.block_hash;
-      previousIndex = index;
-    }
-
-    if (previousIndex !== head.last_block_index || previousHash !== head.last_block_hash) {
-      return failure('TAMPER_DETECTED_HEAD_MISMATCH', 'The recorded chain tip does not match the saved head.');
+    const failure = checkChain(blocks, head);
+    if (failure) {
+      const { index, ...problem } = failure;
+      return { ...summary, isValid: false, ...problem, brokenAtBlock: index ? displayIndex(index) : undefined };
     }
 
     const chain = blocks.slice(-15).map((block) => ({
@@ -201,7 +146,7 @@ async function verifyAuditChain() {
       isValid: summary.unanchoredEvents === 0,
       status: summary.unanchoredEvents ? 'AUDIT_EVENTS_UNANCHORED'
         : blocks.length ? 'CHAIN_INTEGRITY_VERIFIED' : 'LEDGER_EMPTY',
-      latestBlockHash: previousHash,
+      latestBlockHash: head.last_block_hash,
       chain,
     };
   }, { readOnly: true });

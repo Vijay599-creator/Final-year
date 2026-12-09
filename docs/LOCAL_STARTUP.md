@@ -34,7 +34,11 @@ Flyway creates the `bis` schema and Hibernate validates the account mapping on s
 
 The unified stack **still requires MySQL**: the Express connection pool, transaction semantics, SQL queries and cross-schema audit bridge have not been ported. Do not point Express at the rehearsal database or mix the standalone PostgreSQL profile with the unified MySQL gateway. Schema initialization is not a data import. The port must explicitly normalize account lookups to match the PostgreSQL uniqueness rules, map native UUIDs and booleans, and replace the MySQL cleanup event with a separately scoped retention job. Check lookup behavior against the source collation before import.
 
-For historical ledger blocks, retain the exact MySQL digest inputs, including the database-rendered JSON text, time representation and identifier text. PostgreSQL `json` can retain the imported JSON representation; this alone does not guarantee the historical hashes will verify. Reconcile event and tip hashes before enabling writes. A schema check is not proof of ledger compatibility.
+### Historical ledger verification
+
+Record a verified source tip index and hash independently while MySQL writes are paused. Import the exact database-rendered JSON, UTC instants, and identifier text used in the source digests. If UUID conversion changes historical text or the source used a different timestamp interpretation, verification can fail; investigate rather than rewriting historical hashes.
+
+The read-only [`ledger_snapshot.sql`](../backend/database/postgres/ledger_snapshot.sql) selects anchored events, the ledger head, and a count of unanchored events in one consistent PostgreSQL statement. Its single JSON result is the input to [`verify_ledger.js`](../backend/database/postgres/verify_ledger.js), which also takes the separately recorded source tip index and hash as arguments. It verifies legacy v1 and v2 digests, rejects unanchored events and mismatched tips, and exits nonzero upon failure. V1 covers fewer event fields than v2. The input contains private audit fields and must stay in a restricted pipeline; the verifier reports status without printing event content. The snapshot is buffered in memory, so evaluate resource use against the rehearsal dataset. This check does not verify non-ledger data or authorize cutover.
 
 ## Backup and cutover boundary
 

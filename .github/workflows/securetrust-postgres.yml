@@ -1,9 +1,12 @@
-name: SecureTrust PostgreSQL schema
+name: SecureTrust PostgreSQL schema and ledger
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - 'backend/database/**'
+      - 'backend/services/auditDigests.js'
+      - 'backend/services/blockchainAuditService.js'
+      - 'backend/tests/postgresLedger.test.js'
       - '.github/workflows/securetrust-postgres.yml'
 
 permissions:
@@ -32,7 +35,17 @@ jobs:
       PGPASSWORD: securetrust_ci_disposable
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Create and check the disposable schema
         run: |
           psql -X -v ON_ERROR_STOP=1 -f backend/database/postgres/001_securetrust_schema.sql
           psql -X -v ON_ERROR_STOP=1 -f backend/database/postgres/check_schema.sql
+      - name: Check PostgreSQL snapshot and legacy digest fixtures
+        shell: bash
+        run: |
+          node --test backend/tests/postgresLedger.test.js
+          genesis=$(printf '%064d' 0)
+          psql -XAt -v ON_ERROR_STOP=1 -f backend/database/postgres/ledger_snapshot.sql |
+            node backend/database/postgres/verify_ledger.js 0 "$genesis"
