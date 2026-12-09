@@ -31,7 +31,7 @@ async function enroll(userId, commitment, auditMeta, sessionId, assertion, envel
   return inTransaction(async (connection) => {
     const [users] = await connection.execute(
       `SELECT id FROM users WHERE id = ? AND status = 'active'
-       AND role IN ('hospital_operator', 'admin') FOR UPDATE`,
+       AND role IN ('hospital_operator', 'csc_operator', 'agency_operator', 'isa_approver', 'sha_approver', 'admin') FOR UPDATE`,
       [userId]
     );
     if (!users.length) return 'forbidden';
@@ -83,7 +83,7 @@ async function recover(identifier, proof, { ipAddress, userAgent }) {
     const [accounts] = await connection.execute(
       `SELECT id, role, full_name FROM users
        WHERE (LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)) AND status = 'active'
-         AND role IN ('hospital_operator', 'admin')
+         AND role IN ('hospital_operator', 'csc_operator', 'agency_operator', 'isa_approver', 'sha_approver', 'admin')
        LIMIT 2 FOR UPDATE`,
       [identifier, identifier]
     );

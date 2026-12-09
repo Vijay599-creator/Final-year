@@ -25,7 +25,7 @@ router.post(
 // Hospital Operator verifies scanned QR
 router.post(
   '/verify',
-  requireRole('hospital_operator', 'admin'),
+  requireRole('hospital_operator', 'csc_operator', 'agency_operator', 'admin'),
   qrController.verifyScannedQr
 );
 

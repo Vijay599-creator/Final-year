@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useWebAuthn } from '../hooks/useWebAuthn';
 import { useAuth } from '../hooks/useAuth';
 import PasskeyCard from '../components/security/PasskeyCard';
 import AddPasskeyFlow from '../components/security/AddPasskeyFlow';
-import { ShieldCheck, ArrowLeft, Key, Lock, Fingerprint, Info } from 'lucide-react';
+import FaceBiometricVerification from '../components/security/FaceBiometricVerification';
+import { ShieldCheck, ArrowLeft, Key, Lock, Fingerprint, Info, ScanFace } from 'lucide-react';
 
 export default function SecuritySettings({ onBack }) {
   const { user } = useAuth();
@@ -15,6 +16,8 @@ export default function SecuritySettings({ onBack }) {
     loading,
     error,
   } = useWebAuthn();
+  const [showFaceEnroll, setShowFaceEnroll] = useState(false);
+  const [showFaceVerify, setShowFaceVerify] = useState(false);
 
   useEffect(() => {
     fetchCredentials();
@@ -103,6 +106,25 @@ export default function SecuritySettings({ onBack }) {
         </div>
       </div>
 
+      {/* Face Biometric Section */}
+      <div className="card">
+        <h3 className="card-title">
+          <ScanFace size={20} color="var(--gov-blue-dark)" />
+          <span>Face Biometric Verification</span>
+        </h3>
+        <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+          Enroll your face as an additional verification method. Your face image is processed locally on your device — only a cryptographic hash is sent to the server.
+        </p>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-primary" onClick={() => setShowFaceEnroll(true)}>
+            <ScanFace size={16} /> Enroll face biometric
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => setShowFaceVerify(true)}>
+            <Fingerprint size={16} /> Verify face
+          </button>
+        </div>
+      </div>
+
       {/* Security Best Practices */}
       <div className="card">
         <h3 className="card-title">
@@ -115,6 +137,21 @@ export default function SecuritySettings({ onBack }) {
           <li>Never share your phone screen or screen unlock PIN with unauthorized persons at hospital kiosks.</li>
         </ul>
       </div>
+
+      {showFaceEnroll && (
+        <FaceBiometricVerification
+          mode="enroll"
+          onClose={() => setShowFaceEnroll(false)}
+          onVerified={() => setShowFaceEnroll(false)}
+        />
+      )}
+      {showFaceVerify && (
+        <FaceBiometricVerification
+          mode="verify"
+          onClose={() => setShowFaceVerify(false)}
+          onVerified={() => setShowFaceVerify(false)}
+        />
+      )}
     </div>
   );
 }

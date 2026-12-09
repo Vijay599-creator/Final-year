@@ -26,7 +26,7 @@ const inTransaction = require('../config/inTransaction');
 const webAuthnCfg  = require('../config/webauthn');
 const { logger }   = require('../middleware/auditLogger');
 
-const STAFF_RECOVERY_ROLES = ['hospital_operator', 'admin'];
+const STAFF_RECOVERY_ROLES = ['hospital_operator', 'csc_operator', 'agency_operator', 'isa_approver', 'sha_approver', 'admin'];
 const SESSION_KEY = /^[0-9a-f]{64}$/;
 
 function transports(value) {

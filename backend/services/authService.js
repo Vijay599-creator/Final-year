@@ -38,7 +38,7 @@ async function findOperatorByIdentifier(identifier) {
             failed_login_count, locked_until
      FROM users
      WHERE (LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?))
-       AND role IN ('hospital_operator', 'admin', 'auditor')
+       AND role IN ('hospital_operator', 'csc_operator', 'agency_operator', 'isa_approver', 'sha_approver', 'admin', 'auditor')
      LIMIT 1`,
     [identifier, identifier]
   );
@@ -162,7 +162,7 @@ async function verifyStaffPassword(userId, password) {
   if (typeof password !== 'string' || !password || password.length > 1024) return false;
   const [[user]] = await db.execute(
     `SELECT password_hash, locked_until FROM users WHERE id = ? AND status = 'active'
-     AND role IN ('hospital_operator', 'admin', 'auditor')`,
+     AND role IN ('hospital_operator', 'csc_operator', 'agency_operator', 'isa_approver', 'sha_approver', 'admin', 'auditor')`,
     [userId]
   );
   return Boolean(user && !isAccountLocked(user) && await verifyPassword(password, user.password_hash));

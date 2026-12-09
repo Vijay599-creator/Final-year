@@ -21,7 +21,7 @@ function requireRecoveryJson(req, res, next) {
 const staffEnrollment = [
   requireRecoveryJson,
   requireAuth,
-  requireRole('hospital_operator', 'admin'),
+  requireRole('hospital_operator', 'csc_operator', 'agency_operator', 'isa_approver', 'sha_approver', 'admin'),
   webAuthnLimiter,
 ];
 router.post('/enroll/options', staffEnrollment, recoveryController.enrollmentOptions);

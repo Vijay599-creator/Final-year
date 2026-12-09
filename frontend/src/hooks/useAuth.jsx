@@ -74,7 +74,15 @@ export function AuthProvider({ children }) {
         logoutError,
         isAuthenticated: !!user,
         isBeneficiary: user?.role === 'beneficiary',
+        isHospitalOperator: user?.role === 'hospital_operator',
+        isCscOperator: user?.role === 'csc_operator',
+        isAgencyOperator: user?.role === 'agency_operator',
+        isIsaApprover: user?.role === 'isa_approver',
+        isShaApprover: user?.role === 'sha_approver',
+        isAdmin: user?.role === 'admin',
+        isAuditor: user?.role === 'auditor',
         isOperator: user && user.role !== 'beneficiary',
+        isStaff: user && ['hospital_operator', 'csc_operator', 'agency_operator', 'isa_approver', 'sha_approver', 'admin', 'auditor'].includes(user.role),
       }}
     >
       {children}

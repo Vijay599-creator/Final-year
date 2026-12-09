@@ -1,0 +1,105 @@
+name: Backend Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-tests.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-tests.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Run unit tests
+        working-directory: backend
+        run: npm test
+        env:
+          JWT_ACCESS_SECRET: test-secret-for-ci-only-32-chars-minimum
+          QR_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: testpassword
+          MYSQL_DATABASE: pmjay_platform
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=3
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Wait for MySQL
+        run: |
+          for i in {1..30}; do
+            if mysqladmin ping -h 127.0.0.1 -P 3306 -u root -ptestpassword 2>/dev/null; then
+              echo "MySQL is ready"
+              break
+            fi
+            echo "Waiting for MySQL..."
+            sleep 2
+          done
+
+      - name: Apply database schema
+        run: |
+          for f in backend/database/schema.sql \
+                   backend/database/schema_phase17.sql \
+                   backend/database/migration_recovery_enrollment.sql \
+                   backend/database/migration_qr_verification.sql \
+                   backend/database/migration_audit_chain_integrity.sql \
+                   backend/database/migration_recovery_files.sql \
+                   backend/database/migration_otp_attempt_limits.sql \
+                   backend/database/migration_new_roles_and_integrations.sql; do
+            echo "Applying $f..."
+            mysql -h 127.0.0.1 -P 3306 -u root -ptestpassword pmjay_platform < "$f" || true
+          done
+
+      - name: Run integration tests
+        working-directory: backend
+        run: npm test
+        env:
+          PMJAY_TEST_MYSQL: '1'
+          DB_HOST: 127.0.0.1
+          DB_PORT: '3306'
+          DB_USER: root
+          DB_PASSWORD: testpassword
+          DB_NAME: pmjay_platform
+          JWT_ACCESS_SECRET: test-secret-for-ci-only-32-chars-minimum
+          QR_HMAC_SECRET: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

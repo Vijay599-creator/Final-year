@@ -6,10 +6,14 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import BeneficiaryDashboard from './pages/BeneficiaryDashboard';
 import OperatorDashboard from './pages/OperatorDashboard';
+import CscOperatorDashboard from './pages/CscOperatorDashboard';
+import AgencyOperatorDashboard from './pages/AgencyOperatorDashboard';
+import IsaApproverDashboard from './pages/IsaApproverDashboard';
+import ShaApproverDashboard from './pages/ShaApproverDashboard';
 import SecuritySettings from './pages/SecuritySettings';
 
 function AppContent() {
-  const { isAuthenticated, isBeneficiary, initialLoading } = useAuth();
+  const { isAuthenticated, isBeneficiary, isCscOperator, isAgencyOperator, isIsaApprover, isShaApprover, initialLoading } = useAuth();
   const [currentView, setCurrentView] = useState('dashboard'); // 'dashboard' | 'security'
   const [authView, setAuthView] = useState(() => {
     return window.location.pathname === '/register' ? 'register' : 'login';
@@ -68,6 +72,14 @@ function AppContent() {
           <SecuritySettings onBack={() => setCurrentView('dashboard')} />
         ) : isBeneficiary ? (
           <BeneficiaryDashboard onOpenSecurity={() => setCurrentView('security')} />
+        ) : isCscOperator ? (
+          <CscOperatorDashboard onOpenSecurity={() => setCurrentView('security')} />
+        ) : isAgencyOperator ? (
+          <AgencyOperatorDashboard onOpenSecurity={() => setCurrentView('security')} />
+        ) : isIsaApprover ? (
+          <IsaApproverDashboard onOpenSecurity={() => setCurrentView('security')} />
+        ) : isShaApprover ? (
+          <ShaApproverDashboard onOpenSecurity={() => setCurrentView('security')} />
         ) : (
           <OperatorDashboard onOpenSecurity={() => setCurrentView('security')} />
         )}

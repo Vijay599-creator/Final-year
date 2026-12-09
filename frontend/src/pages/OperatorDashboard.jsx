@@ -7,6 +7,10 @@ import AuditIntegrityViewer from '../components/operator/AuditIntegrityViewer';
 
 const ROLE_TITLES = {
   hospital_operator: 'Hospital operator',
+  csc_operator: 'CSC Operator',
+  agency_operator: 'Agency Operator',
+  isa_approver: 'ISA Approver',
+  sha_approver: 'SHA Approver',
   admin: 'Administrator',
   auditor: 'Auditor',
 };
@@ -14,7 +18,7 @@ const QrScannerModal = lazy(() => import('../components/operator/QrScannerModal'
 
 export default function OperatorDashboard({ onOpenSecurity }) {
   const { user } = useAuth();
-  const canVerify = ['hospital_operator', 'admin'].includes(user?.role);
+  const canVerify = ['hospital_operator', 'csc_operator', 'agency_operator', 'admin'].includes(user?.role);
   const [stats, setStats] = useState(null);
   const [dashboardError, setDashboardError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');

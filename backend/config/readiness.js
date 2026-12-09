@@ -6,7 +6,8 @@ const { validateSigningConfiguration } = require('./signingKeys');
 // Resolve the tables and columns used by the application's core routes without reading records.
 const SCHEMA_PROBE = `
   SELECT u.id, rt.token_hash, otp.failed_attempts, wc.id, wac.id, qt.token_hash, qv.verified_at,
-         re.commitment, rf.envelope, ere.id, al.id, ab.digest_version, ah.last_block_hash
+         re.commitment, rf.envelope, ere.id, al.id, ab.digest_version, ah.last_block_hash,
+         fbt.template_hash, aer.aadhaar_hash, ia.config_hash
   FROM users u
   CROSS JOIN refresh_tokens rt
   CROSS JOIN otp_challenges otp
@@ -20,6 +21,9 @@ const SCHEMA_PROBE = `
   CROSS JOIN audit_log al
   CROSS JOIN audit_blocks ab
   CROSS JOIN audit_chain_head ah
+  CROSS JOIN face_biometric_templates fbt
+  CROSS JOIN aadhaar_ekyc_records aer
+  CROSS JOIN integration_adapters ia
   LIMIT 0
 `;
 const PROBE_TIMEOUT_MS = 2000;

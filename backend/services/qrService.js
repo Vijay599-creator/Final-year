@@ -7,7 +7,7 @@ const { signingKey } = require('../config/signingKeys');
 
 const SCHEME = 'PMJAY-V2';
 const TTL_SECONDS = 300;
-const STAFF_ROLES = ['hospital_operator', 'admin'];
+const STAFF_ROLES = ['hospital_operator', 'csc_operator', 'agency_operator', 'admin'];
 
 function qrError(statusCode, code, message) {
   return Object.assign(new Error(message), { statusCode, code });

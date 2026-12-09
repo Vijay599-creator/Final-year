@@ -5,7 +5,7 @@ const { requireAuth, requireRole } = require('../middleware/auth');
 const db = require('../config/db');
 
 const router = express.Router();
-const qrRoles = ['hospital_operator', 'admin'];
+const qrRoles = ['hospital_operator', 'csc_operator', 'agency_operator', 'admin'];
 
 router.use(requireAuth);
 router.use(requireRole(...qrRoles, 'auditor'));
@@ -22,7 +22,7 @@ router.get('/dashboard', async (req, res, next) => {
       'SELECT COUNT(*) AS total FROM qr_verifications WHERE operator_id = ? AND verified_at >= CURRENT_DATE',
       [staffId]
     );
-    const ownEvents = req.user.role === 'hospital_operator';
+    const ownEvents = ['hospital_operator', 'csc_operator', 'agency_operator'].includes(req.user.role);
     const [recentAuditEvents] = await db.execute(
       `SELECT id, event_type, auth_method, created_at FROM audit_log
        ${ownEvents ? 'WHERE user_id = ?' : ''}
