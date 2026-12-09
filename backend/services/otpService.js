@@ -28,8 +28,8 @@ async function createOtp(userId, purpose = 'login') {
     if (!await lockEligibleBeneficiary(connection, userId)) return null;
     const [[recent]] = await connection.execute(
       `SELECT 1 FROM otp_challenges
-       WHERE user_id = ? AND purpose = ? AND created_at > DATE_SUB(NOW(), INTERVAL ? SECOND) LIMIT 1`,
-      [userId, purpose, RESEND_SECONDS]
+       WHERE user_id = ? AND purpose = ? AND created_at > ? LIMIT 1`,
+      [userId, purpose, new Date(Date.now() - RESEND_SECONDS * 1000)]
     );
     if (recent) return null;
     const code = String(randomInt(0, 10 ** OTP_LENGTH)).padStart(OTP_LENGTH, '0');
@@ -41,8 +41,8 @@ async function createOtp(userId, purpose = 'login') {
     );
     await connection.execute(
       `INSERT INTO otp_challenges (id, user_id, otp_hash, purpose, expires_at)
-       VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE))`,
-      [id, userId, hash, purpose, OTP_TTL_MINUTES]
+       VALUES (?, ?, ?, ?, ?)`,
+      [id, userId, hash, purpose, new Date(Date.now() + OTP_TTL_MINUTES * 60_000)]
     );
     return { id, code };
   });
@@ -73,9 +73,9 @@ async function verifyOtp(userId, candidate, purpose = 'login') {
 
     const attempts = record.failed_attempts + 1;
     await connection.execute(
-      `UPDATE otp_challenges SET failed_attempts = ?, used_at = IF(? >= ?, NOW(), used_at)
+      `UPDATE otp_challenges SET failed_attempts = ?, used_at = CASE WHEN ? THEN NOW() ELSE used_at END
        WHERE id = ? AND expires_at > NOW()`,
-      [attempts, attempts, MAX_ATTEMPTS, record.id]
+      [attempts, attempts >= MAX_ATTEMPTS, record.id]
     );
     return invalid;
   });

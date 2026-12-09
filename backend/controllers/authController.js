@@ -62,7 +62,7 @@ async function register(req, res, next) {
       });
     } catch (dbErr) {
       // Duplicate entry (unique constraint on phone/username/email)
-      if (dbErr.code === 'ER_DUP_ENTRY') {
+      if (dbErr.code === 'ER_DUP_ENTRY' || dbErr.code === '23505') {
         return res.status(409).json({
           error: 'An account with these details already exists. Please sign in instead.',
           code: 'DUPLICATE_ACCOUNT',

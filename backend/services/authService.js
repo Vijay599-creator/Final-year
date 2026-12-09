@@ -23,6 +23,7 @@ const ACCESS_EXP     = process.env.JWT_ACCESS_EXPIRES  || '15m';
 
 const MAX_FAILED_ATTEMPTS = 10;
 const LOCKOUT_DURATION_MINUTES = 15;
+const REFRESH_TTL_MS = 7 * 24 * 60 * 60_000;
 
 // ----------------------------------------------------------------
 // User lookup
@@ -36,7 +37,7 @@ async function findOperatorByIdentifier(identifier) {
     `SELECT id, role, username, email, password_hash, full_name, status,
             failed_login_count, locked_until
      FROM users
-     WHERE (username = ? OR email = ?)
+     WHERE (LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?))
        AND role IN ('hospital_operator', 'admin', 'auditor')
      LIMIT 1`,
     [identifier, identifier]
@@ -134,15 +135,14 @@ async function verifyPassword(candidate, hash) {
 // ----------------------------------------------------------------
 
 async function recordFailedLogin(userId) {
+  const lockUntil = new Date(Date.now() + LOCKOUT_DURATION_MINUTES * 60_000);
+  // MySQL evaluates assignments left-to-right; test the old counter before incrementing it.
   await db.execute(
     `UPDATE users
-     SET failed_login_count = failed_login_count + 1,
-         locked_until = CASE
-           WHEN failed_login_count + 1 >= ? THEN DATE_ADD(NOW(), INTERVAL ? MINUTE)
-           ELSE locked_until
-         END
+     SET locked_until = CASE WHEN failed_login_count + 1 >= ? THEN ? ELSE locked_until END,
+         failed_login_count = failed_login_count + 1
      WHERE id = ?`,
-    [MAX_FAILED_ATTEMPTS, LOCKOUT_DURATION_MINUTES, userId]
+    [MAX_FAILED_ATTEMPTS, lockUntil, userId]
   );
 }
 
@@ -191,8 +191,9 @@ async function issueTokens(user, ipAddress, userAgent, connection = db) {
   const tokens = newTokens(user, sessionId);
   await connection.execute(
     `INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, ip_address, user_agent)
-     VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 7 DAY), ?, ?)`,
-    [sessionId, user.id, hashToken(tokens.refreshToken), ipAddress || null, userAgent || null]
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [sessionId, user.id, hashToken(tokens.refreshToken), new Date(Date.now() + REFRESH_TTL_MS),
+      ipAddress || null, userAgent || null]
   );
   return tokens;
 }
@@ -224,10 +225,11 @@ async function rotateRefreshToken(rawToken, ipAddress, userAgent) {
 
     const tokens = newTokens(user, record.id);
     const [updated] = await connection.execute(
-      `UPDATE refresh_tokens SET token_hash = ?, expires_at = DATE_ADD(NOW(), INTERVAL 7 DAY),
+      `UPDATE refresh_tokens SET token_hash = ?, expires_at = ?,
          ip_address = ?, user_agent = ? WHERE id = ? AND token_hash = ?
          AND revoked_at IS NULL AND expires_at > NOW()`,
-      [hashToken(tokens.refreshToken), ipAddress || null, userAgent || null, record.id, hash]
+      [hashToken(tokens.refreshToken), new Date(Date.now() + REFRESH_TTL_MS),
+        ipAddress || null, userAgent || null, record.id, hash]
     );
     if (updated.affectedRows !== 1) throw invalidSession();
     return tokens;

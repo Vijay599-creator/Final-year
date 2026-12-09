@@ -18,6 +18,21 @@ test('cookie sessions, refresh rotation, logout and OTP through Express and MySQ
 }, async (t) => {
   const { account, db, request, post } = await startMysqlTestApp(t);
 
+  await t.test('operator lookup is case-insensitive and lockout starts on the tenth failure', async () => {
+    const auth = require('../services/authService');
+    const operator = await account('hospital_operator');
+    assert.equal((await auth.findOperatorByIdentifier(operator.username.toUpperCase())).id, operator.id);
+    await db.execute('UPDATE users SET failed_login_count = 8 WHERE id = ?', [operator.id]);
+    await auth.recordFailedLogin(operator.id);
+    const ninth = await auth.findOperatorByIdentifier(operator.username);
+    assert.equal(ninth.failed_login_count, 9);
+    assert.equal(ninth.locked_until, null);
+    await auth.recordFailedLogin(operator.id);
+    const tenth = await auth.findOperatorByIdentifier(operator.username);
+    assert.equal(tenth.failed_login_count, 10);
+    assert.equal(auth.isAccountLocked(tenth), true);
+  });
+
   await t.test('browser session mode omits tokens and concurrent refresh has one winner', async () => {
     const mode = { 'X-Session-Mode': 'cookie' };
     const created = await request('POST', '/auth/register', {

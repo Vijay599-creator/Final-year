@@ -81,8 +81,8 @@ async function generateRegOptions(user) {
 
   await db.execute(
     `INSERT INTO webauthn_challenges (id, session_key, challenge, type, user_id, expires_at)
-     VALUES (?, ?, ?, 'registration', ?, DATE_ADD(NOW(), INTERVAL ? SECOND))`,
-    [uuidv4(), sessionKey, options.challenge, user.id, webAuthnCfg.challengeTTL / 1000]
+     VALUES (?, ?, ?, 'registration', ?, ?)`,
+    [uuidv4(), sessionKey, options.challenge, user.id, new Date(Date.now() + webAuthnCfg.challengeTTL)]
   );
 
   return { options, sessionKey };
@@ -148,7 +148,7 @@ async function verifyRegResponse(sessionKey, body, userId, credName) {
         counter,
         JSON.stringify(transportHints),
         credName || 'My Passkey',
-        credentialBackedUp ? 1 : 0,
+        Boolean(credentialBackedUp),
       ]
     );
 
@@ -202,8 +202,8 @@ async function generateAuthOptions(userId = null) {
   await db.execute(
     `INSERT INTO webauthn_challenges
        (id, session_key, challenge, type, user_id, expires_at)
-     VALUES (?, ?, ?, 'authentication', ?, DATE_ADD(NOW(), INTERVAL ? SECOND))`,
-    [uuidv4(), sessionKey, options.challenge, userId || null, webAuthnCfg.challengeTTL / 1000]
+     VALUES (?, ?, ?, 'authentication', ?, ?)`,
+    [uuidv4(), sessionKey, options.challenge, userId || null, new Date(Date.now() + webAuthnCfg.challengeTTL)]
   );
 
   return { options, sessionKey };
@@ -257,6 +257,8 @@ async function verifyAuthResponse(sessionKey, body, connection) {
 
 async function verifyAssertion(body, record, challenge, requireUserVerification) {
   if (body.id !== record.credential_id) throw authenticationError();
+  const counter = Number(record.sign_count);
+  if (!Number.isSafeInteger(counter) || counter < 0 || counter > 0xffffffff) throw authenticationError();
   const verification = await verifyAuthenticationResponse({
     response: body,
     expectedChallenge: challenge,
@@ -265,7 +267,7 @@ async function verifyAssertion(body, record, challenge, requireUserVerification)
     authenticator: {
       credentialID: Buffer.from(record.credential_id, 'base64url'),
       credentialPublicKey: Buffer.from(record.public_key, 'base64url'),
-      counter: record.sign_count,
+      counter,
       transports: transports(record.transports),
     },
     requireUserVerification,
@@ -306,9 +308,9 @@ async function generateRecoveryOptions(userId, sessionId, commitment, protectedD
   const sessionKey = crypto.randomBytes(32).toString('hex');
   await db.execute(
     `INSERT INTO webauthn_challenges (id, session_key, challenge, type, user_id, expires_at)
-     VALUES (?, ?, ?, 'authentication', ?, DATE_ADD(NOW(), INTERVAL ? SECOND))`,
+     VALUES (?, ?, ?, 'authentication', ?, ?)`,
     [uuidv4(), recoveryChallengeKey(userId, sessionId, commitment, protectedDigest, sessionKey),
-      options.challenge, userId, webAuthnCfg.challengeTTL / 1000]
+      options.challenge, userId, new Date(Date.now() + webAuthnCfg.challengeTTL)]
   );
   return { options, sessionKey };
 }
