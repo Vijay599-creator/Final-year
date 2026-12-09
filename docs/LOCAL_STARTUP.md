@@ -34,7 +34,7 @@ Flyway creates the `bis` schema and Hibernate validates the account mapping on s
 
 The unified stack **still requires MySQL**: the Express connection pool, transaction semantics, SQL queries and cross-schema audit bridge have not been ported. Do not point Express at the rehearsal database or mix the standalone PostgreSQL profile with the unified MySQL gateway. Schema initialization is not a data import. The port must explicitly normalize account lookups to match the PostgreSQL uniqueness rules, map native UUIDs and booleans, and replace the MySQL cleanup event with a separately scoped retention job. Check lookup behavior against the source collation before import.
 
-For historical ledger blocks, retain the exact MySQL digest inputs, including the database-rendered JSON text, time representation and identifier text. PostgreSQL `json` can retain the imported JSON representation; this alone does not guarantee the historical hashes will verify. Use the [ledger cutover check](LEDGER_CUTOVER.md) to verify against a separately retained MySQL tip before enabling writes.
+For historical ledger blocks, retain the exact MySQL digest inputs, including the database-rendered JSON text, time representation and identifier text. PostgreSQL `json` can retain the imported JSON representation; this alone does not guarantee the historical hashes will verify. Reconcile event and tip hashes before enabling writes. A schema check is not proof of ledger compatibility.
 
 ## Backup and cutover boundary
 

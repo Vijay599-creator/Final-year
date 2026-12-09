@@ -1,14 +1,46 @@
 'use strict';
 
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const db = require('../config/db');
 const inTransaction = require('../config/inTransaction');
-const { GENESIS_HASH, CURRENT_VERSION, eventHash, blockHash } = require('./auditDigests');
 
+const GENESIS_HASH = '0'.repeat(64);
+const CURRENT_VERSION = 2;
 const SYNC_BATCH_SIZE = 200;
 const EVENT_FIELDS = `e.id AS event_id, e.user_id, e.event_type, e.auth_method, e.ip_address, e.user_agent,
   CAST(e.details AS CHAR CHARACTER SET utf8mb4) AS event_details,
   e.created_at AS event_created_at, UNIX_TIMESTAMP(e.created_at) AS event_epoch`;
+
+function hash(value) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function eventHash(event, version) {
+  if (version === 1) {
+    return hash(JSON.stringify({
+      eventId: event.event_id,
+      userId: event.user_id ? hash(event.user_id) : 'anonymous',
+      eventType: event.event_type,
+      authMethod: event.auth_method || 'none',
+      timestamp: event.event_created_at.toISOString(),
+    }));
+  }
+
+  return hash(JSON.stringify([
+    version, event.event_id, event.user_id, event.event_type, event.auth_method,
+    event.ip_address, event.user_agent, event.event_details, String(event.event_epoch),
+  ]));
+}
+
+function blockHash(block) {
+  if (block.digest_version === 1) {
+    return hash(`${block.block_index}:${block.previous_hash}:${block.event_hash}:${block.created_at.toISOString()}`);
+  }
+  return hash(JSON.stringify([
+    block.digest_version, block.block_index, block.previous_hash, block.event_hash,
+    String(block.block_epoch), block.nonce,
+  ]));
+}
 
 function chainUnavailable() {
   return Object.assign(new Error('Audit ledger head is missing or inconsistent.'), { statusCode: 503 });
