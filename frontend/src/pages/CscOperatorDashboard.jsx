@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { KeyRound, QrCode, Search, ShieldCheck, Users, FileCheck } from 'lucide-react';
+import { KeyRound, QrCode, Search, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
 import ShamirRecoveryModal from '../components/security/ShamirRecoveryModal';
@@ -59,7 +59,7 @@ export default function CscOperatorDashboard({ onOpenSecurity }) {
               {user?.name || 'CSC Operator Dashboard'}
             </h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '0.25rem' }}>
-              Common Service Centre — assist beneficiaries with registration and verification
+              Common Service Centre — verify beneficiary account QR codes
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -113,10 +113,9 @@ export default function CscOperatorDashboard({ onOpenSecurity }) {
         <section className="card">
           <h3 className="card-title"><Users size={20} /> CSC services</h3>
           <ul style={{ paddingLeft: '1.25rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-            <li>Assist beneficiaries with PM-JAY registration</li>
-            <li>Verify beneficiary QR codes at the CSC kiosk</li>
-            <li>Help with Aadhaar e-KYC enrollment</li>
-            <li>Guide beneficiaries to hospital operators for treatment</li>
+            <li>Verify a beneficiary’s SecureTrust account code</li>
+            <li>Search only the accounts you verified today</li>
+            <li>Review your recent account security activity</li>
           </ul>
         </section>
 

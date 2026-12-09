@@ -25,9 +25,6 @@ const operatorRoutes = require('./routes/operator');
 const qrRoutes = require('./routes/qr');
 const auditRoutes = require('./routes/audit');
 const recoveryRoutes = require('./routes/recovery');
-const faceBiometricRoutes = require('./routes/faceBiometric');
-const aadhaarEkycRoutes = require('./routes/aadhaarEkyc');
-const integrationAdapterRoutes = require('./routes/integrationAdapters');
 const rolesRoutes = require('./routes/roles');
 
 const app = express();
@@ -128,9 +125,6 @@ app.use('/api/webauthn', webauthnRoutes);
 app.use('/api/beneficiary', beneficiaryRoutes);
 app.use('/api/operator', operatorRoutes);
 app.use('/api/qr', qrRoutes);
-app.use('/api/face-biometric', faceBiometricRoutes);
-app.use('/api/aadhaar-ekyc', aadhaarEkycRoutes);
-app.use('/api/integration', integrationAdapterRoutes);
 app.use('/api/roles', rolesRoutes);
 if (unified) {
   const { startBisAuditBridge } = require('./services/bisAuditBridge');

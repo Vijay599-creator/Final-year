@@ -8,7 +8,7 @@ import { KeyRound, ShieldAlert, AlertCircle, Users, Copy, Check, X, Loader2 } fr
 
 export default function ShamirRecoveryModal({ onClose, initialMode = 'generate', onRecovered = null }) {
   const { loginSuccess, user } = useAuth();
-  const canEnroll = ['hospital_operator', 'admin'].includes(user?.role);
+  const canEnroll = ['hospital_operator', 'csc_operator', 'agency_operator', 'admin'].includes(user?.role);
   const [activeTab, setActiveTab] = useState(canEnroll ? initialMode : 'reconstitute');
   const [sharesData, setSharesData] = useState(null);
   const [copiedIdx, setCopiedIdx] = useState(null);
