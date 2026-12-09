@@ -58,6 +58,12 @@ The read-only [`ledger_snapshot.sql`](../backend/database/postgres/ledger_snapsh
 
 ## Backup and cutover boundary
 
-- Startup-fix baseline: `699199a4e498e113fc29606a7ce26e1a4917a3ef`. Standalone BIS migration baseline: `9138c98957d88f9327076b7903a7f84439e07316`.
-- No configured source database was available for backup/restore verification in this slice. Before any data migration, inventory migration versions and privileges, take a consistent restricted MySQL backup including both schemas, and restore it in isolation. Record row counts, key relationships, card states, pending outbox entries and independent ledger verification results. Do not point the rehearsal at live data.
-- Keep both original schema histories. Implement PostgreSQL drivers and migrations, rehearse with synthetic or approved backups, preserve digest inputs for earlier audit records, and reconcile data and privileges before any cutover. If PostgreSQL has accepted writes, rollback must reconcile those changes before returning to MySQL. Running the rehearsal service is not authorization to migrate or deploy.
+### Synthetic MySQL restore rehearsal
+
+The [MySQL backup and restore workflow](../.github/workflows/mysql-backup-rehearsal.yml) uses two fresh MySQL 8.0 instances. In GitHub Actions, select **MySQL backup and restore rehearsal** and use **Run workflow** once the workflow is available on the default branch. The source uses the checked-in SecureTrust migrations and BIS Flyway migrations. Scheduled events are off and the BIS service is stopped before the backup. The workflow restores a single transaction-consistent logical dump of both schemas into the separate instance, compares ordered logical dumps, checks the linked account, active card and its download, and confirms one pending and one anchored outbox event. It independently verifies the nonempty ledger on both instances and compares the restored tip with the checkpoint taken before backup. Temporary SQL files and checkpoints are private to the job and are not uploaded.
+
+### Before an approved cutover
+
+- Inventory exact MySQL versions, storage engines, migrations, database accounts and grants, scheduled jobs, and recovery objectives. The synthetic logical dump does not back up server accounts, secrets, or binary logs and is not a point-in-time recovery test.
+- Pause writes and schema changes across both APIs, the audit bridge, and scheduled jobs. Record the verified MySQL ledger checkpoint separately. Take an access-restricted, encrypted backup of both schemas and prove it can be restored on an isolated server. Record restore duration, exact row counts, relationship and status checks, outstanding outbox work, and source-to-restored ledger verification. Never use a live database as the rehearsal target.
+- Restore and reconcile approved data in PostgreSQL before switching traffic. Preserve both schema histories and the original digest inputs. Verify application privileges and the unified browser journey independently. If PostgreSQL has accepted writes, rollback must reconcile those writes before returning to MySQL. A synthetic CI pass is not approval to import data, cut over, or deploy.

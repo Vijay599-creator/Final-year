@@ -1,0 +1,120 @@
+name: MySQL backup and restore rehearsal
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'backend/database/**'
+      - 'backend/config/db.js'
+      - 'backend/config/inTransaction.js'
+      - 'backend/services/auditDigests.js'
+      - 'backend/services/blockchainAuditService.js'
+      - 'backend/tests/fixtures/mysqlBackupRehearsal.cjs'
+      - 'task-2-bis/backend/**'
+      - '.github/workflows/mysql-backup-rehearsal.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      source:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_HOST: localhost
+          MYSQL_ROOT_PASSWORD: source_ci_disposable
+          MYSQL_DATABASE: bis_lab
+        ports:
+          - '127.0.0.1:33061:3306'
+        options: >-
+          --health-cmd 'mysqladmin ping -h 127.0.0.1 --silent'
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      restored:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_HOST: localhost
+          MYSQL_ROOT_PASSWORD: restore_ci_disposable
+        ports:
+          - '127.0.0.1:33062:3306'
+        options: >-
+          --health-cmd 'mysqladmin ping -h 127.0.0.1 --silent'
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      SECURETRUST_DB_ENGINE: mysql
+      DB_HOST: 127.0.0.1
+      DB_NAME: pmjay_platform
+      DB_USER: backup_ci
+      DB_PASSWORD: backup_ci_disposable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install SecureTrust and build BIS
+        run: |
+          npm ci --prefix backend
+          mvn -B -f task-2-bis/backend/pom.xml package
+      - name: Seed a quiet source, restore into a separate instance, and reconcile
+        env:
+          SOURCE_CONTAINER: ${{ job.services.source.id }}
+          RESTORED_CONTAINER: ${{ job.services.restored.id }}
+        run: |
+          umask 077
+          work_dir=$(mktemp -d)
+          trap 'if [ -n "${bis_pid:-}" ]; then kill "$bis_pid" 2>/dev/null || true; fi; rm -rf "$work_dir"' EXIT
+          mysql_container() {
+            local container=$1
+            shift
+            docker exec -i "$container" sh -c 'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec "$@"' _ "$@"
+          }
+          dump_schemas() {
+            mysql_container "$1" mysqldump --user=root --single-transaction --skip-lock-tables \
+              --set-gtid-purged=OFF --no-tablespaces --hex-blob --order-by-primary --skip-comments \
+              --events --routines --triggers --default-character-set=utf8mb4 --databases pmjay_platform bis_lab
+          }
+          for container in "$SOURCE_CONTAINER" "$RESTORED_CONTAINER"; do
+            mysql_container "$container" mysql --user=root <<'SQL'
+          SET GLOBAL event_scheduler = OFF;
+          CREATE USER 'backup_ci'@'%' IDENTIFIED BY 'backup_ci_disposable';
+          GRANT ALL ON bis_lab.* TO 'backup_ci'@'%';
+          GRANT ALL ON pmjay_platform.* TO 'backup_ci'@'%';
+          SQL
+          done
+          for migration in schema schema_phase17 migration_recovery_enrollment migration_qr_verification \
+              migration_audit_chain_integrity migration_recovery_files migration_otp_attempt_limits; do
+            mysql_container "$SOURCE_CONTAINER" mysql --user=root < "backend/database/${migration}.sql"
+          done
+          BIS_DB_URL='jdbc:mysql://127.0.0.1:33061/bis_lab?allowPublicKeyRetrieval=true&sslMode=DISABLED' \
+            BIS_DB_USER="$DB_USER" BIS_DB_PASSWORD="$DB_PASSWORD" \
+            java -jar task-2-bis/backend/target/bis-workflow-lab-0.1.0.jar > "$work_dir/bis.log" 2>&1 &
+          bis_pid=$!
+          if ! curl --fail --silent --show-error --retry 60 --retry-connrefused --retry-delay 1 --max-time 5 \
+              http://127.0.0.1:8090/api/session > /dev/null; then
+            tail -n 80 "$work_dir/bis.log"
+            exit 1
+          fi
+          kill "$bis_pid"
+          wait "$bis_pid" || true
+          unset bis_pid
+
+          DB_PORT=33061 node backend/tests/fixtures/mysqlBackupRehearsal.cjs seed
+          DB_PORT=33061 node backend/tests/fixtures/mysqlBackupRehearsal.cjs source > "$work_dir/source.tip"
+          dump_schemas "$SOURCE_CONTAINER" > "$work_dir/source.sql"
+          mysql_container "$RESTORED_CONTAINER" mysql --user=root --default-character-set=utf8mb4 < "$work_dir/source.sql"
+          dump_schemas "$RESTORED_CONTAINER" > "$work_dir/restored.sql"
+          if ! cmp -s "$work_dir/source.sql" "$work_dir/restored.sql"; then
+            echo 'Ordered logical dumps differ after restore.' >&2
+            exit 1
+          fi
+          DB_PORT=33062 node backend/tests/fixtures/mysqlBackupRehearsal.cjs restored > "$work_dir/restored.tip"
+          if ! cmp -s "$work_dir/source.tip" "$work_dir/restored.tip"; then
+            echo 'Verified source and restored ledger tips differ.' >&2
+            exit 1
+          fi
+          echo 'Both schemas and the independently verified ledger checkpoint match after restore.' >> "$GITHUB_STEP_SUMMARY"
