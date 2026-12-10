@@ -535,34 +535,43 @@ export function RoleSwitch({ profile, refresh }) {
 export function ReviewWorklist({ role, onOpen, refresh }) {
   const [by, setBy] = useState('reference');
   const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState({ by: 'reference', query: '' });
-  const rows = useRows(() => {
-    let q = supabase.from('st_requests').select('*, st_beneficiaries(full_name,reference,district,state), st_members(full_name)').order('submitted_at', { ascending: false }).limit(100);
+  const [scheme, setScheme] = useState('PMJAY');
+  const [filters, setFilters] = useState({ by: 'reference', query: '', scheme: 'PMJAY' });
+  const rows = useRows(async () => {
+    let q = supabase.from('st_requests').select('*, st_beneficiaries(full_name,reference,district,state,scheme), st_members(full_name)').order('submitted_at', { ascending: false }).limit(100);
     if (role === 'isa') q = q.in('status', ['pending_isa']);
     if (role === 'sha') q = q.in('status', ['pending_sha', 'isa_recommended_rejection']);
-    if (filters.query) {
-      if (filters.by === 'reference') q = q.ilike('id::text', `${filters.query}%`);
-      else if (filters.by === 'family') q = q.in('beneficiary_id', []);
+    if (filters.scheme) q = q.eq('st_beneficiaries.scheme', filters.scheme);
+    if (filters.query && filters.by === 'reference') q = q.ilike('id::text', `${filters.query}%`);
+    const { data, error } = await q;
+    if (error) return { data: null, error };
+    let result = data || [];
+    if (filters.query && filters.by === 'family') {
+      const { data: bens } = await supabase.from('st_beneficiaries').select('id').ilike('reference', `${filters.query}%`);
+      const ids = new Set((bens || []).map(b => b.id));
+      result = result.filter(r => ids.has(r.beneficiary_id));
     }
-    return q;
+    if (filters.query && filters.by === 'identity') {
+      const { data: members } = await supabase.from('st_members').select('id').ilike('identity_ref', `${filters.query}%`);
+      const ids = new Set((members || []).map(m => m.id));
+      result = result.filter(r => ids.has(r.member_id) || (r.identity_ref || '').toLowerCase().startsWith(filters.query.toLowerCase()));
+    }
+    return { data: result, error: null };
   }, [role, filters]);
-  const [familyHits, setFamilyHits] = useState([]);
-  useEffect(() => {
-    if (filters.by !== 'family' || !filters.query) { setFamilyHits([]); return; }
-    supabase.from('st_beneficiaries').select('id').ilike('reference', `${filters.query}%`).then(({ data }) => setFamilyHits((data || []).map(d => d.id)));
-  }, [filters]);
-  const visible = filters.by === 'family' && filters.query ? (rows.data || []).filter(r => familyHits.includes(r.beneficiary_id)) : rows.data;
+  const visible = rows.data;
   return (
     <section className="panel">
       <h2>Pending worklist</h2>
       <p className="muted">Review the e-KYC cases awaiting your decision.</p>
-      <form className="filters" onSubmit={e => { e.preventDefault(); setFilters({ by, query: query.trim() }); }}>
-        <label>Search by<select value={by} onChange={e => { setBy(e.target.value); setQuery(''); }}><option value="reference">Reference ID</option><option value="family">Family ID</option></select></label>
-        <label>Search value<input value={query} onChange={e => setQuery(e.target.value)} placeholder={by === 'family' ? 'ST-…' : 'Enter a request reference'} maxLength={80} /></label>
+      <form className="filters" onSubmit={e => { e.preventDefault(); setFilters({ by, query: query.trim(), scheme }); }}>
+        <label>Scheme<select value={scheme} onChange={e => setScheme(e.target.value)}><option>PMJAY</option></select></label>
+        <label>Search by<select value={by} onChange={e => { setBy(e.target.value); setQuery(''); }}><option value="reference">Reference ID</option><option value="family">Family ID</option><option value="identity">Synthetic identity</option></select></label>
+        <label>Search value<input value={query} onChange={e => setQuery(e.target.value)} placeholder={by === 'family' ? 'ST-…' : by === 'identity' ? 'DEMO-ID-…' : 'Enter a request reference'} maxLength={80} /></label>
         <button className="primary"><Search size={16} /> Search</button>
       </form>
       <Feedback state={rows} />
       {visible?.length === 0 && <p className="muted">No matching cases.</p>}
+      {visible?.length > 0 && <p className="field-note">{visible.length === 100 ? 'Showing up to 100' : visible.length} {visible.length === 1 ? 'case' : 'cases'}</p>}
       {visible?.map(r => (
         <button key={r.id} type="button" className="record review-row" onClick={() => onOpen(r.id)}>
           <span>
@@ -577,6 +586,11 @@ export function ReviewWorklist({ role, onOpen, refresh }) {
   );
 }
 
+const caseEventLabels = {
+  submitted: 'Request submitted',
+  decision: 'Review decision recorded',
+};
+
 export function CaseReview({ requestId, role, back, refresh }) {
   const [compared, setCompared] = useState(false);
   const [checkedVerification, setCheckedVerification] = useState(false);
@@ -584,8 +598,10 @@ export function CaseReview({ requestId, role, back, refresh }) {
   const [remarks, setRemarks] = useState('');
   const [notice, setNotice] = useState('');
   const data = useRows(() => supabase.from('st_requests').select('*, st_beneficiaries(*), st_members(*)').eq('id', requestId).single(), [requestId]);
+  const history = useRows(() => supabase.rpc('st_case_history', { p_request: requestId }), [requestId]);
   const { act, pending, error } = useActions(refresh);
   const r = data.data;
+  const events = history.data?.events || [];
   async function submit(event) {
     event.preventDefault();
     if (!r) return;
@@ -634,6 +650,9 @@ export function CaseReview({ requestId, role, back, refresh }) {
             )}
             {r.remarks && <div><dt>Remarks</dt><dd>{r.remarks}</dd></div>}
           </dl>
+          {r.document_digest && (
+            <p><a className="help-link" href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Sample supporting document\nReference: ${r.document_reference || '—'}\nType: ${r.document_type || '—'}\nDigest: ${r.document_digest}`)}`} download={`supporting-document-${r.id}.txt`}>Download sample supporting document</a></p>
+          )}
           {available.length > 0 && (
             <form className="stack" onSubmit={submit}>
               <h3>Record a decision</h3>
@@ -651,6 +670,22 @@ export function CaseReview({ requestId, role, back, refresh }) {
           )}
           <ActionsError error={error} />
           {notice && <p role="status" className="verified field-note">{notice}</p>}
+          <section aria-label="Case history">
+            <h3>Case history</h3>
+            <Feedback state={history} />
+            {events.length === 0 && !history.loading && <p className="muted">No case history recorded yet.</p>}
+            {events.length > 0 && (
+              <ol className="review-history">
+                {events.map((event, i) => (
+                  <li key={`${event.type}-${event.occurred_at}-${i}`}>
+                    <strong>{caseEventLabels[event.type] || event.type}</strong>
+                    <span>{event.actor} · <time dateTime={event.occurred_at}>{fmtDate(event.occurred_at)}</time></span>
+                    {event.remarks && <p>{event.remarks}</p>}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
         </section>
       )}
     </div>
@@ -660,6 +695,7 @@ export function CaseReview({ requestId, role, back, refresh }) {
 export function CardStatusLookup({ role }) {
   const [by, setBy] = useState('reference');
   const [query, setQuery] = useState('');
+  const [scheme, setScheme] = useState('PMJAY');
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -667,15 +703,21 @@ export function CardStatusLookup({ role }) {
     event.preventDefault();
     setBusy(true); setError(''); setResult(null);
     try {
-      let q = supabase.from('st_requests').select('*, st_beneficiaries(full_name,reference,district,state), st_members(full_name), st_cards:st_beneficiaries!inner(id)').order('submitted_at', { ascending: false }).limit(20);
+      let q = supabase.from('st_requests').select('*, st_beneficiaries(full_name,reference,district,state,scheme), st_members(full_name)').order('submitted_at', { ascending: false }).limit(20);
+      if (scheme) q = q.eq('st_beneficiaries.scheme', scheme);
       if (by === 'reference') q = q.ilike('id::text', `${query.trim()}%`);
       const { data, error: e } = await q;
       if (e) throw e;
       let rows = data || [];
       if (by === 'family') {
         const { data: bens } = await supabase.from('st_beneficiaries').select('id').ilike('reference', `${query.trim()}%`);
-        const ids = (bens || []).map(b => b.id);
-        rows = rows.filter(r => ids.includes(r.beneficiary_id));
+        const ids = new Set((bens || []).map(b => b.id));
+        rows = rows.filter(r => ids.has(r.beneficiary_id));
+      }
+      if (by === 'identity') {
+        const { data: members } = await supabase.from('st_members').select('id').ilike('identity_ref', `${query.trim()}%`);
+        const ids = new Set((members || []).map(m => m.id));
+        rows = rows.filter(r => ids.has(r.member_id) || (r.identity_ref || '').toLowerCase().startsWith(query.trim().toLowerCase()));
       }
       const enriched = [];
       for (const r of rows) {
@@ -691,8 +733,9 @@ export function CardStatusLookup({ role }) {
       <h2>Card status</h2>
       <p className="muted">Look up a request in your assigned scope.</p>
       <form className="filters" onSubmit={search}>
-        <label>Search by<select value={by} onChange={e => { setBy(e.target.value); setQuery(''); }}><option value="reference">Reference ID</option><option value="family">Family ID</option></select></label>
-        <label>Search value<input value={query} onChange={e => setQuery(e.target.value)} placeholder={by === 'family' ? 'ST-…' : 'Enter a request reference'} maxLength={80} required /></label>
+        <label>Scheme<select value={scheme} onChange={e => setScheme(e.target.value)}><option>PMJAY</option></select></label>
+        <label>Search by<select value={by} onChange={e => { setBy(e.target.value); setQuery(''); }}><option value="reference">Reference ID</option><option value="family">Family ID</option><option value="identity">Synthetic identity</option></select></label>
+        <label>Search value<input value={query} onChange={e => setQuery(e.target.value)} placeholder={by === 'family' ? 'ST-…' : by === 'identity' ? 'DEMO-ID-…' : 'Enter a request reference'} maxLength={80} required /></label>
         <button className="primary" disabled={busy}><Search size={16} /> Search</button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
@@ -712,8 +755,10 @@ export function CardStatusLookup({ role }) {
 }
 
 export function CardActions({ refresh }) {
+  const confirmation = useRef(null);
   const [by, setBy] = useState('family');
   const [query, setQuery] = useState('');
+  const [scheme, setScheme] = useState('PMJAY');
   const [cards, setCards] = useState(null);
   const [selected, setSelected] = useState([]);
   const [reason, setReason] = useState('');
@@ -731,7 +776,12 @@ export function CardActions({ refresh }) {
         const { data } = await supabase.from('st_beneficiaries').select('id').ilike('reference', `${query.trim()}%`);
         benIds = (data || []).map(b => b.id);
       }
-      let q = supabase.from('st_cards').select('*, st_beneficiaries(full_name,reference,district,state)').order('issued_at', { ascending: false }).limit(50);
+      if (by === 'identity') {
+        const { data: members } = await supabase.from('st_members').select('beneficiary_id').ilike('identity_ref', `${query.trim()}%`);
+        benIds = [...new Set((members || []).map(m => m.beneficiary_id))];
+      }
+      let q = supabase.from('st_cards').select('*, st_beneficiaries(full_name,reference,district,state,scheme)').order('issued_at', { ascending: false }).limit(100);
+      if (scheme) q = q.eq('st_beneficiaries.scheme', scheme);
       if (benIds) q = q.in('beneficiary_id', benIds.length ? benIds : ['00000000-0000-0000-0000-000000000000']);
       if (by === 'card') q = q.ilike('id::text', `${query.trim()}%`);
       const { data, error: e } = await q;
@@ -748,39 +798,55 @@ export function CardActions({ refresh }) {
       const id = await act('card_deactivate', card.beneficiary_id, JSON.stringify({ card_id: card.id, reason, remarks: remarks.trim() }));
       if (id) done++;
     }
+    confirmation.current?.close();
     if (done) {
       setNotice(done === 1 ? 'One demo card deactivated.' : `${done} demo cards deactivated.`);
       setSelected([]); setReason(''); setRemarks('');
-      setCards(prev => prev?.map(c => selected.includes(c.id) ? { ...c, status: 'deactivated', deactivation_reason: reason, deactivation_remarks: remarks.trim() } : c));
+      setCards(prev => prev?.map(c => selected.includes(c.id) ? { ...c, status: 'deactivated', deactivation_reason: reason, deactivation_remarks: remarks.trim(), deactivated_at: new Date().toISOString() } : c));
     }
   }
   const available = cards?.filter(c => c.status === 'active') || [];
+  const canSelect = available.slice(0, 50);
   return (
     <section className="panel">
       <h2>Card actions</h2>
       <p className="muted">Find demo cards in your assigned scope to review their status or deactivate them.</p>
       <form className="filters" onSubmit={search}>
-        <label>Search by<select value={by} onChange={e => { setBy(e.target.value); setQuery(''); }}><option value="family">Family ID</option><option value="card">Demo card ID</option></select></label>
-        <label>Search value<input value={query} onChange={e => setQuery(e.target.value)} placeholder={by === 'family' ? 'ST-…' : 'Enter a demo card reference'} maxLength={80} required /></label>
+        <label>Scheme<select value={scheme} onChange={e => setScheme(e.target.value)}><option>PMJAY</option></select></label>
+        <label>Search by<select value={by} onChange={e => { setBy(e.target.value); setQuery(''); }}><option value="family">Family ID</option><option value="identity">Synthetic identity</option><option value="card">Demo card ID</option></select></label>
+        <label>Search value<input value={query} onChange={e => setQuery(e.target.value)} placeholder={by === 'family' ? 'ST-…' : by === 'identity' ? 'DEMO-ID-…' : 'Enter a demo card reference'} maxLength={80} required /></label>
         <button className="primary" disabled={busy}><Search size={16} /> Search cards</button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p role="status" className="field-note">{notice}</p>}
       {cards?.length === 0 && <p className="muted">No matching demo cards.</p>}
+      {available.length > 0 && (
+        <label className="card-action-selection">
+          <input type="checkbox" disabled={pending} checked={selected.length === canSelect.length && canSelect.length > 0}
+            onChange={e => setSelected(e.target.checked ? canSelect.map(c => c.id) : [])} />
+          Select all active cards{available.length > 50 ? ' (up to 50)' : ''}
+        </label>
+      )}
       {cards?.map(card => (
         <div className="record" key={card.id}>
-          {card.status === 'active' && <input type="checkbox" aria-label={`Select card for ${card.st_beneficiaries?.full_name}`} checked={selected.includes(card.id)} disabled={pending} onChange={e => setSelected(cur => e.target.checked ? [...cur, card.id] : cur.filter(x => x !== card.id))} />}
+          {card.status === 'active' && <input type="checkbox" aria-label={`Select card for ${card.st_beneficiaries?.full_name}`} checked={selected.includes(card.id)} disabled={pending || (selected.length >= 50 && !selected.includes(card.id))} onChange={e => setSelected(cur => e.target.checked ? [...cur, card.id] : cur.filter(x => x !== card.id))} />}
           <div>
             <strong>{card.st_beneficiaries?.full_name}</strong>
             <small>{card.st_beneficiaries?.reference} · {card.st_beneficiaries?.district}, {card.st_beneficiaries?.state}</small>
             <small>{card.id}</small>
-            {card.deactivation_reason && <p className="field-note">{deactivationReasons[card.deactivation_reason] || card.deactivation_reason} — {card.deactivation_remarks}</p>}
+            {card.deactivation_reason && (
+              <div className="card-action-history">
+                <strong>{deactivationReasons[card.deactivation_reason] || card.deactivation_reason}</strong>
+                <p>{card.deactivation_remarks}</p>
+                <p className="field-note">{card.deactivated_at ? fmtDate(card.deactivated_at) : ''}</p>
+              </div>
+            )}
           </div>
           <span className="pill">{card.status === 'active' ? 'Active' : 'Deactivated'}</span>
         </div>
       ))}
       {selected.length > 0 && (
-        <form className="stack" onSubmit={e => { e.preventDefault(); void deactivate(); }}>
+        <form className="stack" onSubmit={e => { e.preventDefault(); confirmation.current?.showModal(); }}>
           <label>Deactivation reason
             <select value={reason} disabled={pending} required onChange={e => setReason(e.target.value)}>
               <option value="">Choose a reason</option>
@@ -788,9 +854,20 @@ export function CardActions({ refresh }) {
             </select>
           </label>
           <label>Deactivation remarks<textarea rows={3} maxLength={500} value={remarks} disabled={pending} required onChange={e => setRemarks(e.target.value)} /></label>
-          <button className="primary" disabled={pending || !reason || !remarks.trim()}><ShieldAlert size={16} /> Deactivate {selected.length} {selected.length === 1 ? 'card' : 'cards'}</button>
+          <button className="primary" disabled={pending || !reason || !remarks.trim()}><ShieldAlert size={16} /> Review deactivation</button>
         </form>
       )}
+      <dialog ref={confirmation} className="deactivation-dialog" aria-labelledby="deactivation-title" aria-describedby="deactivation-impact" onCancel={e => { if (pending) e.preventDefault(); }}>
+        <ShieldAlert size={22} aria-hidden="true" />
+        <h2 id="deactivation-title">Deactivate {selected.length} {selected.length === 1 ? 'demo card' : 'demo cards'}?</h2>
+        <p id="deactivation-impact" className="muted">Deactivation ends card download, shared link and fulfillment access for the selected cards.</p>
+        {reason && <p className="field-note">{deactivationReasons[reason]}</p>}
+        <ul>{cards?.filter(c => selected.includes(c.id)).map(c => <li key={c.id}>{c.st_beneficiaries?.full_name}</li>)}</ul>
+        <div className="actions">
+          <button className="secondary" type="button" disabled={pending} autoFocus onClick={() => confirmation.current?.close()}>Cancel</button>
+          <button className="primary" type="button" disabled={pending} onClick={() => void deactivate()}>{pending ? 'Deactivating…' : 'Deactivate selected cards'}</button>
+        </div>
+      </dialog>
     </section>
   );
 }
@@ -1023,14 +1100,21 @@ export function FamilyAddition({ beneficiary, role, back, refresh }) {
   const [relationship, setRelationship] = useState('CHILD');
   const [documentType, setDocumentType] = useState('BIRTH_RECORD');
   const [documentReference, setDocumentReference] = useState('DEMO-DOC-001');
+  const [file, setFile] = useState(null);
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState('');
   const { act, pending, error } = useActions(refresh);
   async function submit(event) {
     event.preventDefault();
     setNotice('');
-    const id = await act('member_add_request', beneficiary.id, JSON.stringify({ identity_ref: identityRef, birth_date: birthDate, relationship, document_type: documentType, document_reference: documentReference }));
-    if (id) { setNotice('Family addition submitted for ISA review.'); setIdentityRef(''); setBirthDate(''); }
+    let digest = '';
+    if (file) {
+      const buf = await file.arrayBuffer();
+      const hash = await crypto.subtle.digest('SHA-256', buf);
+      digest = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    const id = await act('member_add_request', beneficiary.id, JSON.stringify({ identity_ref: identityRef, birth_date: birthDate, relationship, document_type: documentType, document_reference: documentReference, document_digest: digest || null }));
+    if (id) { setNotice('Family addition submitted for ISA review.'); setIdentityRef(''); setBirthDate(''); setFile(null); }
   }
   return (
     <div>
@@ -1052,8 +1136,10 @@ export function FamilyAddition({ beneficiary, role, back, refresh }) {
             </select>
           </label>
           <label>Demo document reference<input value={documentReference} onChange={e => setDocumentReference(e.target.value)} pattern="DEMO-DOC-[A-Z0-9]{1,16}" maxLength={25} required /></label>
+          <p><a className="help-link" href={`data:text/plain;charset=utf-8,${encodeURIComponent('Sample supporting document\nThis is a synthetic fixture for demonstration only.')}`} download="sample-supporting-document.txt">Get sample supporting document</a></p>
+          <label>Attach sample supporting document<input type="file" accept=".txt,text/plain" onChange={e => setFile(e.target.files?.[0] ?? null)} required /></label>
           <label className="check-field"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I consent to submitting this synthetic request.</label>
-          <button className="primary" disabled={pending || !consent}>Submit for ISA review</button>
+          <button className="primary" disabled={pending || !consent || !file}>Submit for ISA review</button>
         </form>
         <ActionsError error={error} />
         {notice && <p role="status" className="verified field-note">{notice}</p>}
@@ -1143,6 +1229,40 @@ export function IdentityLink({ beneficiary, member, back, refresh }) {
         {notice && <p role="status" className="verified field-note">{notice}</p>}
       </section>
     </div>
+  );
+}
+
+const securitySignalNames = {
+  SIGN_IN_REJECTED: 'Repeated unsuccessful sign-in checks',
+  CARD_QR_REJECTED: 'Repeated rejected card scans',
+  CARD_VOLUME: 'Unusual demonstration card volume',
+};
+
+export function SecurityAlerts() {
+  const [signals, setSignals] = useState(null);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setError('');
+    supabase.rpc('st_security_alerts').then(({ data, error: e }) => {
+      if (!active) return;
+      if (e) setError(e.message);
+      else setSignals(data || []);
+    });
+    return () => { active = false; };
+  }, [revision]);
+  return (
+    <section className="panel" aria-label="Security monitoring">
+      <h2>Security monitoring</h2>
+      <p className="muted">Activity in the last hour. Review flags have no effect on application decisions.</p>
+      <div className="actions"><button className="secondary" onClick={() => setRevision(v => v + 1)}>Refresh alerts</button></div>
+      {error ? <p role="alert" className="error">{error}</p> : signals === null ? <p role="status">Checking activity…</p>
+        : signals.length === 0 ? <p role="status">No activity reached the alert thresholds.</p>
+        : <ul className="review-history">{signals.map(signal => (
+          <li key={signal.kind}>{securitySignalNames[signal.kind] || signal.kind} · {signal.count} events</li>
+        ))}</ul>}
+    </section>
   );
 }
 

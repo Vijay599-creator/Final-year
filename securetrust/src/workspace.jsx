@@ -9,7 +9,7 @@ import {
   MemberEkyc, CardDownload, OperatorEkyc, RoleSwitch,
   ReviewWorklist, CaseReview, CardStatusLookup, CardActions,
   AgencyWorkspace, CardDelivery, FamilyAddition, IdentityLink,
-  HospitalSearch, Referrals, ReferralInbox,
+  HospitalSearch, Referrals, ReferralInbox, SecurityAlerts,
   requestStatusLabel, requestKindLabel, ekycStatusLabel, fulfillmentLabel, fmtDate,
 } from './bis-workflows';
 
@@ -22,12 +22,18 @@ function Records({ role, onOpen, revision, refresh, cardOnly }) {
   const [district, setDistrict] = useState('');
   const [filters, setFilters] = useState({ criterion: 'FAMILY_ID', needle: '', state: '', district: '' });
   const [page, setPage] = useState(0);
-  const records = useRows(() => {
+  const records = useRows(async () => {
+    let identityIds = null;
+    if (filters.criterion === 'IDENTITY' && filters.needle) {
+      const { data: members } = await supabase.from('st_members').select('beneficiary_id').ilike('identity_ref', `${filters.needle}%`);
+      identityIds = [...new Set((members || []).map(m => m.beneficiary_id))];
+    }
     let q = supabase.from('st_beneficiaries').select('id,reference,full_name,state,district,scheme,sub_scheme,locality_type,locality,st_cases(status),st_cards(id,issued_at,expires_at,revoked_at,status,fulfillment_status)').order('created_at', { ascending: false }).order('id').range(page * 20, page * 20 + 19);
     if (filters.needle) {
       if (filters.criterion === 'FAMILY_ID') q = q.ilike('reference', `${filters.needle}%`);
       else if (filters.criterion === 'NAME') q = q.ilike('full_name', `%${filters.needle}%`);
       else if (filters.criterion === 'STATE_ID') q = q.ilike('state_id', `${filters.needle}%`);
+      else if (filters.criterion === 'IDENTITY') q = q.in('id', identityIds?.length ? identityIds : ['00000000-0000-0000-0000-000000000000']);
     }
     if (filters.criterion === 'RURAL') q = q.eq('locality_type', 'Rural');
     if (filters.criterion === 'URBAN') q = q.eq('locality_type', 'Urban');
@@ -36,7 +42,7 @@ function Records({ role, onOpen, revision, refresh, cardOnly }) {
     return q;
   }, [revision, filters, page]);
   const { act, pending, error } = useActions(refresh);
-  const criteria = [['FAMILY_ID', 'Family ID'], ['NAME', 'Name'], ['STATE_ID', 'State ID'], ['RURAL', 'Rural locality'], ['URBAN', 'Urban locality']];
+  const criteria = [['FAMILY_ID', 'Family ID'], ['IDENTITY', 'Synthetic identity'], ['NAME', 'Name'], ['STATE_ID', 'State ID'], ['RURAL', 'Rural locality'], ['URBAN', 'Urban locality']];
   return (
     <section className="panel">
       <h2>{cardOnly ? 'Card status' : 'Beneficiary search'}</h2>
@@ -203,17 +209,27 @@ function Detail({ id, role, profile, back, refresh, revision }) {
           </section>
           <section className="panel">
             <h2>Requests</h2>
+            <p className="muted">Enrollment and verification progress for this family.</p>
             <Feedback state={requests} />
             {requests.data?.length === 0 && <p className="muted">No e-KYC, identity link or family addition requests yet.</p>}
-            {requests.data?.map(r => (
-              <div className="record" key={r.id}>
-                <div>
-                  <strong>{requestKindLabel[r.kind]}</strong>
-                  <small>{r.id} · {fmtDate(r.submitted_at)}</small>
+            {requests.data?.map(r => {
+              const memberName = r.member_id ? b.st_members.find(m => m.id === r.member_id)?.full_name : null;
+              const stage = r.status === 'rejected' ? 3 : r.status === 'approved' || r.status === 'auto_approved' ? 3 : r.status === 'pending_sha' || r.status === 'isa_recommended_rejection' ? 2 : 1;
+              return (
+                <div className="record request-progress" key={r.id}>
+                  <div>
+                    <strong>{requestKindLabel[r.kind]}{memberName ? ` · ${memberName}` : ''}</strong>
+                    <small>{r.id} · {fmtDate(r.submitted_at)}</small>
+                    <div className="progress-steps" aria-label={`Progress: ${requestStatusLabel[r.status] || r.status}`}>
+                      <span className={stage >= 1 ? 'on' : ''}>Submitted</span>
+                      <span className={stage >= 2 ? 'on' : ''}>ISA review</span>
+                      <span className={stage >= 3 ? 'on' : ''}>{r.status === 'rejected' ? 'Rejected' : 'SHA decision'}</span>
+                    </div>
+                  </div>
+                  <span className="pill">{requestStatusLabel[r.status] || r.status}{r.score !== null ? ` · ${r.score}%` : ''}</span>
                 </div>
-                <span className="pill">{requestStatusLabel[r.status] || r.status}{r.score !== null ? ` · ${r.score}%` : ''}</span>
-              </div>
-            ))}
+              );
+            })}
           </section>
           <Referrals beneficiary={b} role={role} profile={profile} refresh={refresh} />
         </div>
@@ -389,7 +405,7 @@ export function Workspace({ session }) {
     ...(role && role !== 'auditor' ? [['records', 'Beneficiary records', UsersRound]] : []),
     ...(role === 'beneficiary' ? [['cards', 'Card status', CreditCard], ['hospitals', 'Hospitals', Hospital]] : []),
     ...(isOperator && !operatorVerified ? [['op-ekyc', 'Operator e-KYC', FileCheck2]] : []),
-    ...(['isa', 'sha'].includes(role) ? [['review', 'Review worklist', FileCheck2], ['card-status', 'Card status lookup', Search], ...(role === 'sha' ? [['card-actions', 'Card actions', ShieldCheck]] : [])] : []),
+    ...(['isa', 'sha'].includes(role) ? [['review', 'Review worklist', FileCheck2], ['card-status', 'Card status lookup', Search], ...(role === 'sha' ? [['card-actions', 'Card actions', ShieldCheck], ['security', 'Security monitoring', ShieldCheck]] : [])] : []),
     ...(role === 'agency' ? [['agency', 'Agency fulfillment', Printer]] : []),
     ...(role === 'hospital' && profile.data?.hospital_id ? [['referrals', 'Referral inbox', Hospital]] : []),
     ...(role === 'admin' ? [['admin', 'Access management', Settings]] : []),
@@ -439,6 +455,8 @@ export function Workspace({ session }) {
               <CardStatusLookup role={role} />
             ) : tab === 'card-actions' && role === 'sha' ? (
               <CardActions refresh={refresh} />
+            ) : tab === 'security' && role === 'sha' ? (
+              <SecurityAlerts />
             ) : tab === 'agency' && role === 'agency' ? (
               <AgencyWorkspace refresh={refresh} />
             ) : tab === 'referrals' && role === 'hospital' ? (
