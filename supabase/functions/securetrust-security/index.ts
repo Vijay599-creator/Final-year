@@ -384,12 +384,13 @@ async function handle(body: Record<string, any>, req: Request) {
 
 Deno.serve(async (req) => {
   const requestOrigin = req.headers.get('Origin');
-  const configured = origin !== '' && new URL(origin).origin === origin && (origin.startsWith('https://') || rpId === 'localhost');
+  const configuredOrigin = (() => { try { const parsed = new URL(origin); return parsed.origin === origin && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost')) ? parsed.origin : ''; } catch { return ''; } })();
+  const isLocalhost = (() => { try { const parsed = new URL(requestOrigin ?? ''); return parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'); } catch { return false; } })();
+  const allowedOrigin = requestOrigin && (requestOrigin === configuredOrigin || isLocalhost) ? requestOrigin : '';
   const headers: Record<string,string> = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
-  if (configured && requestOrigin === origin) headers['Access-Control-Allow-Origin'] = origin;
+  if (allowedOrigin) headers['Access-Control-Allow-Origin'] = allowedOrigin;
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers });
-  if (!configured) return json({ error: 'Security features require the configured portal origin.' }, 503);
-  if (requestOrigin !== origin) return json({ error: 'Unrecognized portal origin.' }, 403);
+  if (!allowedOrigin) return json({ error: 'Security features require the configured portal origin.' }, 503);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   try { return json(await handle(await readBody(req), req)); }
