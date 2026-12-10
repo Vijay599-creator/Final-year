@@ -5,7 +5,7 @@ import { supabase } from './integrations/supabase/client';
 import { authError, SessionContextProvider, useSession } from './session';
 import { Workspace } from './workspace';
 import { Verify } from './verification';
-import { SharedCard } from './bis-workflows';
+import { DemoCardStatus, SharedCard } from './bis-workflows';
 import { RecoverWithShares } from './account-security';
 import './styles.css';
 import './security.css';
@@ -68,7 +68,7 @@ function App() {
   const path=usePath();
   useEffect(()=>{document.documentElement.lang=lang;document.documentElement.classList.toggle('large-text',large);},[lang,large]);
   const badCallback=path==='/auth/callback'&&session===null;
-  return <><Header {...{lang,setLang,large,setLarge}} signedIn={!!session}/>{path==='/verify'?<Verify/>:path==='/shared-card'?<SharedCard/>:path==='/help'?<Help/>:session===undefined?<main id="main" className="wrap inner-page" aria-busy="true">Loading portal…</main>:recovering&&session||path==='/reset-password'?<ResetPassword/>:path==='/recover'?<RecoverWithShares {...{session,setRecovering}}/>:session?<Workspace key={session.user.id} session={session}/>:<>{badCallback&&<p role="alert" className="wrap callback-error">This sign-in link could not be completed. Request a fresh link and use the browser tab that started the request.</p>}<Landing lang={lang}/></>}<Footer/></>;
+  return <><Header {...{lang,setLang,large,setLarge}} signedIn={!!session}/>{path==='/verify'?<Verify/>:path==='/shared-card'?<SharedCard/>:path==='/demo-card'?<DemoCardStatus/>:path==='/help'?<Help/>:session===undefined?<main id="main" className="wrap inner-page" aria-busy="true">Loading portal…</main>:recovering&&session||path==='/reset-password'?<ResetPassword/>:path==='/recover'?<RecoverWithShares {...{session,setRecovering}}/>:session?<Workspace key={session.user.id} session={session}/>:<>{badCallback&&<p role="alert" className="wrap callback-error">This sign-in link could not be completed. Request a fresh link and use the browser tab that started the request.</p>}<Landing lang={lang}/></>}<Footer/></>;
 }
 
 createRoot(document.getElementById('root')).render(<SessionContextProvider><App/></SessionContextProvider>);

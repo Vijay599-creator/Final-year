@@ -377,6 +377,70 @@ export function SharedCard() {
   );
 }
 
+const demoStatusLabel = {
+  isa_status: { pending: 'Pending ISA review', recommended: 'Recommended by ISA', returned: 'Returned by ISA', rejection_recommended: 'Rejection recommended by ISA' },
+  sha_status: { not_started: 'Not started', pending: 'Pending SHA decision', approved: 'Approved by SHA', rejected: 'Rejected by SHA' },
+  card_status: { not_generated: 'Not generated', generated: 'Generated', deactivated: 'Deactivated' },
+  printing_status: { not_started: 'Not started', queued: 'Queued for printing', printed: 'Printed' },
+  distribution_status: { not_started: 'Not started', handed_over: 'Handed over to agency', delivered: 'Delivered' },
+};
+
+export function DemoCardStatus() {
+  const [scheme, setScheme] = useState('pmjay');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+  async function lookup(event) {
+    event.preventDefault();
+    setBusy(true); setError(''); setResult(null);
+    try {
+      const tracking = code.trim().toUpperCase();
+      if (!/^DEMO-[A-F0-9]{32}$/.test(tracking)) throw new Error('Enter a tracking code in the format DEMO- followed by 32 hexadecimal characters.');
+      const { data, error: rpcError } = await supabase.rpc('lookup_demo_card_status', { p_scheme: scheme, p_tracking_code: tracking });
+      if (rpcError) throw rpcError;
+      if (!data || !data.length) throw new Error('No demo card was found for this scheme and tracking code. Check the code and try again.');
+      setResult(data[0]);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <main className="wrap inner-page narrow" id="main">
+      <p className="section-label"><span/>DEMO CARD STATUS</p>
+      <h1>Check a demo card status</h1>
+      <section className="panel">
+        <p className="muted">Enter the scheme and the tracking code printed on a demo card to see its ISA review, SHA decision, card, printing, and distribution status. Demo records only — no personal information is shown.</p>
+        <form className="stack" onSubmit={lookup}>
+          <label>Scheme
+            <select value={scheme} onChange={e => setScheme(e.target.value)}>
+              <option value="pmjay">PM-JAY</option>
+              <option value="state_sponsored">State-sponsored scheme</option>
+            </select>
+          </label>
+          <label>Tracking code
+            <input type="text" autoComplete="off" spellCheck={false} placeholder="DEMO-…" value={code} onChange={e => setCode(e.target.value)} required />
+          </label>
+          <button className="primary" disabled={busy}><Search size={16} />{busy ? 'Checking…' : 'Check status'}</button>
+        </form>
+        {error && <p className="error" role="alert">{error}</p>}
+        {result && (
+          <div className="demo-status-result">
+            <h2>Demo card status</h2>
+            <dl className="detail-list">
+              <div><dt>Scheme</dt><dd>{result.scheme === 'pmjay' ? 'PM-JAY' : 'State-sponsored scheme'}</dd></div>
+              <div><dt>ISA review</dt><dd>{demoStatusLabel.isa_status[result.isa_status] || result.isa_status}</dd></div>
+              <div><dt>SHA decision</dt><dd>{demoStatusLabel.sha_status[result.sha_status] || result.sha_status}</dd></div>
+              <div><dt>Card</dt><dd>{demoStatusLabel.card_status[result.card_status] || result.card_status}</dd></div>
+              <div><dt>Printing</dt><dd>{demoStatusLabel.printing_status[result.printing_status] || result.printing_status}</dd></div>
+              <div><dt>Distribution</dt><dd>{demoStatusLabel.distribution_status[result.distribution_status] || result.distribution_status}</dd></div>
+            </dl>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}
+
 export function OperatorEkyc({ profile, refresh }) {
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState('');

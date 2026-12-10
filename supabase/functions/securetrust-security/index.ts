@@ -114,28 +114,48 @@ async function deliverOtpSms(mobile: string, code: string): Promise<'sms' | 'dem
     return 'demo';
   }
 }
-async function sendMobileOtp(mobile: string) {
-  const latest = checked(await db.from('st_mobile_otps').select('created_at').eq('mobile', mobile).is('consumed_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle());
+type OtpPurpose = 'sign_in' | 'card_download' | 'mobile_bind';
+async function sendMobileOtp(mobile: string, purpose: OtpPurpose = 'sign_in') {
+  const latest = checked(await db.from('st_mobile_otps').select('created_at').eq('mobile', mobile).eq('purpose', purpose).is('consumed_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle());
   if (latest && Date.now() - new Date(latest.created_at).getTime() < 30000) {
     throw new RequestError(429, 'Please wait 30 seconds before requesting another code.');
   }
   const code = String(Math.floor(100000 + Math.random() * 900000));
-  checked(await db.from('st_mobile_otps').insert({ mobile, code_hash: await otpHash(mobile, code) }));
+  checked(await db.from('st_mobile_otps').insert({ mobile, purpose, code_hash: await otpHash(mobile, code) }));
   const delivered = await deliverOtpSms(mobile, code);
   return { ok: true, delivered };
 }
-async function verifyMobileOtp(mobile: string, code: unknown) {
+async function verifyMobileOtp(mobile: string, code: unknown, purpose: OtpPurpose = 'sign_in') {
   if (typeof code !== 'string' || !/^\d{6}$/.test(code)) bad('Enter the 6-digit code sent to your mobile.');
-  const taken = checked(await db.rpc('st_mobile_otp_take', { p_mobile: mobile, p_hash: await otpHash(mobile, code) }));
+  const taken = checked(await db.rpc('st_mobile_otp_take', { p_mobile: mobile, p_hash: await otpHash(mobile, code), p_purpose: purpose }));
   if (typeof taken !== 'string') bad('The code is incorrect, expired, or already used. Request a new code.');
   return taken;
+}
+async function cscProfile(identifier: string) {
+  const listed = await db.auth.admin.listUsers({ page: 1, perPage: 200 });
+  if (listed.error) throw Error('Unable to look up the CSC account');
+  const account = listed.data.users.find((u) => u.email?.toLowerCase() === identifier.toLowerCase());
+  if (!account) bad('This CSC account was not found. Check the username and try again.');
+  const profile = checked(await db.from('st_profiles').select('id,role,mobile').eq('id', account!.id).maybeSingle());
+  if (!profile || profile.role !== 'csc') bad('This CSC account was not found. Check the username and try again.');
+  return { account: account!, profile: profile! };
+}
+async function issueCaptcha() {
+  const digits = String(Math.floor(10000 + Math.random() * 90000));
+  const row = checked(await db.from('st_security_challenges').insert({ kind: 'captcha', challenge: digits, owner_id: null }).select('id').single());
+  return { ticket: row!.id, digits };
+}
+async function verifyCaptcha(ticket: unknown, answer: unknown) {
+  if (typeof ticket !== 'string' || !uuid.test(ticket) || typeof answer !== 'string' || !/^\d{5}$/.test(answer)) bad('Enter the CAPTCHA digits shown.');
+  const ok = checked(await db.rpc('st_captcha_take', { ticket, answer }));
+  if (!ok) bad('The CAPTCHA did not match. Refresh and try again.');
 }
 async function requireOtpProof(user: User, mobile: unknown, code: unknown) {
   const normalized = normalizeMobile(mobile);
   if (!normalized) bad('Enter a valid Indian mobile number.');
   const profile = checked(await db.from('st_profiles').select('mobile').eq('id', user.id).maybeSingle());
   if (!profile || profile.mobile !== normalized) bad('Verify the mobile number linked to this account.');
-  await verifyMobileOtp(normalized, code);
+  await verifyMobileOtp(normalized, code, 'mobile_bind');
 }
 async function issueSession(user: User) {
   // Generate an Auth token for this verified identity without sending mail or exposing the link.
@@ -159,22 +179,65 @@ async function readBody(req: Request) {
 }
 async function handle(body: Record<string, any>, req: Request) {
   const action = body.action;
+  if (action === 'captcha_issue') {
+    await limit('public:captcha_issue', 120);
+    return issueCaptcha();
+  }
   if (action === 'mobile_otp_send') {
     await limit('public:mobile_otp_send', 60);
     const mobile = normalizeMobile(body.mobile);
     if (!mobile) bad('Enter a valid Indian mobile number.');
     await limit(`mobile:${mobile}`, 5);
-    return sendMobileOtp(mobile);
+    const purpose: OtpPurpose = body.purpose === 'card_download' ? 'card_download' : 'sign_in';
+    if (purpose === 'sign_in') await verifyCaptcha(body.captchaTicket, body.captcha);
+    return sendMobileOtp(mobile, purpose);
   }
   if (action === 'mobile_otp_verify') {
     await limit('public:mobile_otp_verify', 120);
     const mobile = normalizeMobile(body.mobile);
     if (!mobile) bad('Enter a valid Indian mobile number.');
     await limit(`mobile:${mobile}`, 10);
-    await verifyMobileOtp(mobile, body.code);
+    const purpose: OtpPurpose = body.purpose === 'card_download' ? 'card_download' : 'sign_in';
+    await verifyMobileOtp(mobile, body.code, purpose);
+    if (purpose === 'card_download') return { ok: true };
     const user = await ensureBeneficiary(mobile);
     await audit(user.id, 'mobile_otp_signed_in');
     return issueSession(user);
+  }
+  if (action === 'csc_start') {
+    await limit('public:csc_start', 60);
+    const identifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
+    if (!identifier || identifier.length > 48) bad('Enter the CSC username.');
+    await cscProfile(identifier);
+    const captcha = await issueCaptcha();
+    return { step: 'password', ticket: captcha.ticket, digits: captcha.digits };
+  }
+  if (action === 'csc_password') {
+    await limit('public:csc_password', 60);
+    await verifyCaptcha(body.captchaTicket, body.captcha);
+    const identifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
+    if (!identifier || identifier.length > 48) bad('Enter the CSC username.');
+    const { account, profile } = await cscProfile(identifier);
+    if (!account.email || !account.email_confirmed_at) bad('This CSC account cannot sign in.');
+    if (typeof body.password !== 'string' || !body.password) bad('Enter the CSC password.');
+    const { data, error } = await auth().auth.signInWithPassword({ email: account.email, password: body.password });
+    if (error || data.user?.id !== profile.id || !data.session) bad('The CSC password could not be verified.');
+    await db.auth.admin.signOut(data.session!.access_token, 'local');
+    if (!profile.mobile) bad('This CSC account has no mobile number linked for BIS verification. Link one in Account security.');
+    await sendMobileOtp(profile.mobile, 'sign_in');
+    const captcha = await issueCaptcha();
+    return { step: 'otp', ticket: captcha.ticket, digits: captcha.digits, mobile: `+91 ${profile.mobile.slice(2)}` };
+  }
+  if (action === 'csc_otp') {
+    await limit('public:csc_otp', 60);
+    await verifyCaptcha(body.captchaTicket, body.captcha);
+    const identifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
+    if (!identifier || identifier.length > 48) bad('Enter the CSC username.');
+    const { account, profile } = await cscProfile(identifier);
+    if (!profile.mobile) bad('This CSC account has no mobile number linked for BIS verification.');
+    await verifyMobileOtp(profile.mobile, body.code, 'sign_in');
+    await audit(profile.id, 'csc_signed_in');
+    return issueSession(account);
   }
   if (action === 'authenticate_options') {
     await limit('public:auth_options', 250);
@@ -247,13 +310,13 @@ async function handle(body: Record<string, any>, req: Request) {
     const mobile = normalizeMobile(body.mobile);
     if (!mobile) bad('Enter a valid Indian mobile number.');
     await limit(`mobile:${mobile}`, 5);
-    return sendMobileOtp(mobile);
+    return sendMobileOtp(mobile, 'mobile_bind');
   }
   if (action === 'mobile_bind') {
     const mobile = normalizeMobile(body.mobile);
     if (!mobile) bad('Enter a valid Indian mobile number.');
     await limit(`mobile:${mobile}`, 10);
-    await verifyMobileOtp(mobile, body.code);
+    await verifyMobileOtp(mobile, body.code, 'mobile_bind');
     const owner = checked(await db.from('st_profiles').select('id').eq('mobile', mobile).maybeSingle());
     if (owner && owner.id !== user.id) bad('This mobile number is already linked to another account.');
     checked(await db.from('st_profiles').update({ mobile }).eq('id', user.id));

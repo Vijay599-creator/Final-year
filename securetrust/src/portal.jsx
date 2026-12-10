@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Accessibility, Languages, Menu, X, HeartPulse, ShieldCheck, ChevronRight, CircleHelp, Megaphone, CreditCard, QrCode, Search } from 'lucide-react';
+import { ArrowRight, Accessibility, Languages, Menu, X, HeartPulse, ShieldCheck, ChevronRight, CircleHelp, Megaphone, CreditCard, QrCode, Search, IdCard } from 'lucide-react';
 import { supabase } from './integrations/supabase/client';
 import { copy } from './copy';
 import { PortalLogin } from './portal-login';
@@ -23,8 +23,8 @@ export function Header({ lang, setLang, large, setLarge, signedIn }) {
 
 export function Landing({lang}) {
   const c=copy[lang];
-  const icons=[Search,CreditCard,QrCode];
-  return <main id="main" className="bis-landing"><div className="bis-notice"><div className="wrap"><Megaphone size={16}/><p>{c.notice}</p><a href="/help#notices">{c.learnMore}<ChevronRight size={15}/></a></div></div><div className="wrap bis-main-grid"><section className="bis-banner" aria-labelledby="banner-title"><div className="bis-banner-copy"><span>{c.eyebrow}</span><h1 id="banner-title">{c.portalTitle}</h1><p>{c.description}</p><a href="/help#how">{c.nav[1]} <ArrowRight size={15}/></a></div></section><PortalLogin c={c}/></div><nav aria-label={c.label} className="wrap bis-services">{c.features.map(([title,,cta],i)=>{const Icon=icons[i];return <a href={i===2?'/verify':'/#signin'} key={title}><Icon size={22}/><span><strong>{title}</strong><small>{cta}</small></span><ChevronRight size={16}/></a>;})}</nav></main>;
+  const icons=[Search,CreditCard,QrCode,IdCard];
+  return <main id="main" className="bis-landing"><div className="bis-notice"><div className="wrap"><Megaphone size={16}/><p>{c.notice}</p><a href="/help#notices">{c.learnMore}<ChevronRight size={15}/></a></div></div><div className="wrap bis-main-grid"><section className="bis-banner" aria-labelledby="banner-title"><div className="bis-banner-copy"><span>{c.eyebrow}</span><h1 id="banner-title">{c.portalTitle}</h1><p>{c.description}</p><a href="/help#how">{c.nav[1]} <ArrowRight size={15}/></a></div></section><PortalLogin c={c}/></div><nav aria-label={c.label} className="wrap bis-services">{c.features.map(([title,,cta],i)=>{const Icon=icons[i];return <a href={i===2?'/verify':i===3?'/demo-card':'/#signin'} key={title}><Icon size={22}/><span><strong>{title}</strong><small>{cta}</small></span><ChevronRight size={16}/></a>;})}</nav></main>;
 }
 
 export function Help() {
