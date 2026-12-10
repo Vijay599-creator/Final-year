@@ -1,0 +1,87 @@
+import React,{useEffect,useState} from 'react';
+import { ArrowLeft, ArrowRight, CreditCard, FileCheck2, Headphones, LayoutGrid, Search, Settings, ShieldCheck, UsersRound } from 'lucide-react';
+import { supabase } from './integrations/supabase/client';
+import { roles,status } from './copy';
+import { CardTools } from './verification';
+import { AccountSecurity } from './account-security';
+
+const staff=['hospital','csc','agency'];
+const genericError='Unable to complete the request. Check your permissions or try again.';
+const date=(value)=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium'}).format(new Date(value));
+
+function useRows(query,deps) {
+  const [state,set]=useState({loading:true,data:null,error:null});
+  useEffect(()=>{
+    let active=true;
+    set({loading:true,data:null,error:null});
+    query().then(({data,error})=>{if(active)set({loading:false,data,error});}).catch(()=>{if(active)set({loading:false,data:null,error:true});});
+    return ()=>{active=false;};
+  },deps);
+  return state;
+}
+function Feedback({state}) {
+  if(state.loading)return <p role="status">Loading…</p>;
+  if(state.error)return <p className="error" role="alert">{genericError}</p>;
+  return null;
+}
+function useActions(refresh) {
+  const [pending,setPending]=useState(false);const [error,setError]=useState('');
+  async function act(action,target=null,value=null) {
+    setPending(true);setError('');
+    try{const {data,error:e}=await supabase.rpc('st_act',{action,target,value});if(e)throw e;refresh();return data;}
+    catch(e){setError(e.message==='Ticket limit reached'?'Ticket limit reached. Please try again in an hour.':genericError);return null;}
+    finally{setPending(false);}
+  }
+  return {act,pending,error};
+}
+function ActionsError({error}){return error?<p className="error" role="alert">{error}</p>:null;}
+
+function Records({role,onOpen,revision,refresh,cardOnly}) {
+  const [input,setInput]=useState('');const [region,setRegion]=useState('');const [filters,setFilters]=useState({needle:'',state:''});const [page,setPage]=useState(0);
+  const records=useRows(()=>{
+    let q=supabase.from('st_beneficiaries').select('id,reference,full_name,state,district,st_cases(status),st_cards(id,issued_at,expires_at,revoked_at)').order('created_at',{ascending:false}).order('id').range(page*20,page*20+19);
+    if(filters.needle)q=filters.needle.startsWith('ST-')?q.ilike('reference',`${filters.needle}%`):q.ilike('full_name',`%${filters.needle}%`);
+    if(filters.state)q=q.eq('state',filters.state);
+    return q;
+  },[revision,filters,page]);
+  const {act,pending,error}=useActions(refresh);
+  return <section className="panel"><h2>{cardOnly?'Card status':'Beneficiary search'}</h2><p className="muted">{cardOnly?'Select your synthetic record to see verification and card status.':'Search by name or SecureTrust reference. Only authorized synthetic records are shown.'}</p>{!cardOnly&&<form className="filters" onSubmit={e=>{e.preventDefault();setPage(0);setFilters({needle:input.trim().replace(/[%_\\]/g,''),state:region});}}><label>Beneficiary name or reference<input value={input} onChange={e=>setInput(e.target.value)} maxLength={50} placeholder="e.g. Asha Sample"/></label><label>State<select value={region} onChange={e=>setRegion(e.target.value)}><option value="">All states</option><option>Maharashtra</option></select></label><button className="primary"><Search size={17}/> Search</button></form>}<Feedback state={records}/><ActionsError error={error}/>{records.data?.length===0&&<div className="empty"><UsersRound size={27}/><h3>No matching records</h3><p>{role==='beneficiary'&&!filters.needle&&!filters.state?'Create a synthetic household to try the beneficiary workflow.':'Try another search or ask your administrator to review your assignments.'}</p>{role==='beneficiary'&&!filters.needle&&!filters.state&&<button className="primary" disabled={pending} onClick={async()=>{const id=await act('sample');if(id)onOpen(id);}}>Create test household</button>}</div>}{records.data?.map(b=><div className="record" key={b.id}><div><strong>{b.full_name}</strong><small>{b.district}, {b.state} · {b.reference}</small></div><span className="pill">{b.st_cards?.revoked_at?'Card revoked':b.st_cards?.id?'Test card issued':status[b.st_cases?.status]||'Not submitted'}</span><button className="secondary" aria-label={`View ${b.full_name}`} onClick={()=>onOpen(b.id)}>View <ArrowRight size={16}/></button></div>)}{(page>0||records.data?.length===20)&&<div className="actions"><button className="secondary" disabled={!page} onClick={()=>setPage(page-1)}>Previous</button><button className="secondary" disabled={records.data?.length!==20} onClick={()=>setPage(page+1)}>Next</button></div>}</section>;
+}
+
+function Detail({id,role,back,refresh,revision}) {
+  const data=useRows(()=>supabase.from('st_beneficiaries').select('id,reference,full_name,state,district,st_members(full_name,relationship,id),st_cases(status,updated_at),st_cards(*)').eq('id',id).single(),[id,revision]);
+  const {act,pending,error}=useActions(refresh);
+  const b=data.data;const step=b?.st_cases?.status;const card=b?.st_cards;
+  const assignedReviewer=role==='isa'&&step==='submitted'||role==='sha'&&step==='isa_approved';
+  return <><button className="text-button" onClick={back}><ArrowLeft size={16}/> Back to results</button><Feedback state={data}/>{b&&<div className="detail-grid"><section className="panel"><span className="pill">Synthetic household</span><h2>{b.full_name}</h2><p>{b.district}, {b.state}</p><p className="reference">{b.reference}</p><h3>Family members</h3>{b.st_members.map(member=><div className="record" key={member.id}><strong>{member.full_name}</strong><span className="muted">{member.relationship}</span></div>)}</section><section className="panel"><h2>Verification & card</h2><p className="muted">Test review only. No identity, eligibility or e-KYC provider is connected.</p><p className="pill">{status[step]||'Not submitted'}</p>{step&&<p>Updated {date(b.st_cases.updated_at)}</p>}<ActionsError error={error}/><div className="actions">{(role==='beneficiary'||staff.includes(role))&&(!step||step==='rejected')&&<button disabled={pending} className="primary" onClick={()=>act('submit',id)}>Submit test verification</button>}{assignedReviewer&&<><button className="primary" disabled={pending} onClick={()=>act('approve',id)}>Approve test request</button><button className="secondary" disabled={pending} onClick={()=>{if(confirm('Reject this synthetic verification request?'))act('reject',id);}}>Reject</button></>}{role==='beneficiary'&&step==='approved'&&!card&&<button className="primary" disabled={pending} onClick={()=>act('issue',id)}>Issue test card</button>}{role==='admin'&&card&&!card.revoked_at&&<button className="secondary" disabled={pending} onClick={()=>{if(confirm('Revoke this test card?'))act('revoke',id);}}>Revoke card</button>}</div>{card&&<CardTools beneficiary={b} card={card}/>}</section></div>}</>;
+}
+
+function Support({revision,refresh}) {
+  const tickets=useRows(()=>supabase.from('st_support').select('id,message,created_at').order('created_at',{ascending:false}).limit(20),[revision]);
+  const [message,setMessage]=useState('');
+  const {act,pending,error}=useActions(refresh);
+  return <div className="detail-grid"><section className="panel"><h2>Submit a support ticket</h2><p className="muted">Do not include Aadhaar details, medical information or other sensitive data.</p><form className="stack" onSubmit={async e=>{e.preventDefault();if(await act('support',null,message))setMessage('');}}><label>What can we help with?<textarea required minLength={10} maxLength={600} value={message} onChange={e=>setMessage(e.target.value)}/></label><button className="primary" disabled={pending}>Submit ticket</button><ActionsError error={error}/></form></section><section className="panel"><h2>Recent tickets</h2><Feedback state={tickets}/>{tickets.data?.length===0&&<p>No tickets yet.</p>}{tickets.data?.map(t=><div className="ticket" key={t.id}><strong>{date(t.created_at)}</strong><p>{t.message}</p></div>)}</section></div>;
+}
+
+function Admin({revision,refresh}) {
+  const profiles=useRows(()=>supabase.from('st_profiles').select('id,role,created_at').order('created_at',{ascending:false}).limit(100),[revision]);
+  const assignments=useRows(()=>supabase.from('st_assignments').select('actor_id,beneficiary_id').order('actor_id').limit(100),[revision]);
+  const {act,pending,error}=useActions(refresh);
+  return <div className="detail-grid"><section className="panel"><h2>Set account role</h2><Feedback state={profiles}/><form className="stack" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);act('role',f.get('account'),f.get('role'));}}><label>Account<select name="account" required><option value="">Select account</option>{profiles.data?.filter(p=>p.role!=='admin').map(p=><option value={p.id} key={p.id}>{p.id} · {roles[p.role][0]}</option>)}</select></label><label>New role<select name="role">{Object.entries(roles).filter(([key])=>key!=='admin').map(([key,[label]])=><option key={key} value={key}>{label}</option>)}</select></label><p className="muted">Changing a role removes existing case assignments.</p><button className="primary" disabled={pending}>Save role</button></form><ActionsError error={error}/></section><section className="panel"><h2>Case assignments</h2><p className="muted">Copy the record ID from the record details panel and assign an authorized staff or reviewer account.</p><form className="stack" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);act('assign',f.get('record').trim(),f.get('account'));}}><label>Record ID<input name="record" required maxLength={36}/></label><label>Staff account<select name="account" required><option value="">Select staff</option>{profiles.data?.filter(p=>[...staff,'isa','sha'].includes(p.role)).map(p=><option value={p.id} key={p.id}>{p.id} · {roles[p.role][0]}</option>)}</select></label><button className="primary" disabled={pending}>Assign record</button></form><Feedback state={assignments}/>{assignments.data?.map(a=><div className="ticket" key={`${a.actor_id}-${a.beneficiary_id}`}><p>Record: {a.beneficiary_id}<br/>Staff: {a.actor_id}</p><button className="secondary" disabled={pending} onClick={()=>act('unassign',a.beneficiary_id,a.actor_id)}>Remove assignment</button></div>)}</section></div>;
+}
+
+function Audit() {
+  const [page,setPage]=useState(0);const [check,setCheck]=useState('');const [busy,setBusy]=useState(false);
+  const entries=useRows(()=>supabase.from('st_ledger').select('position,prior,hash,event').order('position',{ascending:false}).range(page*30,page*30+29),[page]);
+  function download(){const url=URL.createObjectURL(new Blob([JSON.stringify(entries.data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=`securetrust-audit-page-${page+1}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  return <section className="panel"><h2>Tamper-evident ledger</h2><p className="muted">PostgreSQL hash chain for SecureTrust actions. This is not a blockchain.</p><div className="actions"><button className="primary" disabled={busy} onClick={async()=>{setBusy(true);const {data,error}=await supabase.rpc('st_check_ledger');setCheck(error?'Unable to check the chain.':data.valid?`Chain consistent across ${data.events} events.`:'Chain integrity check failed.');setBusy(false);}}>Check integrity</button><button className="secondary" disabled={!entries.data?.length} onClick={download}>Export this page</button></div><p role="status">{check}</p><Feedback state={entries}/>{entries.data?.length===0&&<p>No events on this page.</p>}{entries.data?.map(e=><details className="ticket" key={e.position}><summary>#{e.position} · {e.event.action} · {date(e.event.at)}</summary><pre>{JSON.stringify(e,null,2)}</pre></details>)}{(page>0||entries.data?.length===30)&&<div className="actions"><button className="secondary" disabled={!page} onClick={()=>setPage(page-1)}>Previous</button><button className="secondary" disabled={entries.data?.length!==30} onClick={()=>setPage(page+1)}>Next</button></div>}</section>;
+}
+
+export function Workspace({session}) {
+  const [tab,setTab]=useState('overview');const [selected,setSelected]=useState(null);const [revision,setRevision]=useState(0);
+  const refresh=()=>setRevision(v=>v+1);
+  const profile=useRows(()=>supabase.from('st_profiles').select('role').eq('id',session.user.id).single(),[session.user.id]);
+  const role=profile.data?.role;const [title,description]=roles[role]||['SecureTrust workspace',''];
+  const tabs=[['overview','Overview',LayoutGrid],...(role&&role!=='auditor'?[['records','Beneficiary records',UsersRound]]:[]),...(role==='beneficiary'?[['cards','Card status',CreditCard]]:[]),...(role==='admin'?[['admin','Access management',Settings]]:[]),...(['admin','auditor'].includes(role)?[['audit','Audit ledger',ShieldCheck]]:[]),['support','Support',Headphones],['security','Account security',FileCheck2]];
+  return <main id="main" className="wrap inner-page"><div className="workspace-heading"><p className="section-label"><span/>SECURETRUST WORKSPACE</p><h1>{title}</h1><p className="muted">{description}</p></div>{!role?<Feedback state={profile}/>:<div className="workspace"><nav className="workspace-nav" aria-label="Workspace">{tabs.map(([key,label,Icon])=><button type="button" key={key} className={tab===key?'on':''} aria-current={tab===key?'page':undefined} onClick={()=>{setSelected(null);setTab(key);}}><Icon size={17}/>{label}</button>)}</nav><div className="workspace-content">{tab==='overview'?<section className="panel"><span className="pill">Test environment</span><h2>Welcome to your workspace</h2><p>Signed in as {session.user.email}</p><div className="actions">{tabs.slice(1,4).map(([key,label])=><button className="secondary" key={key} onClick={()=>setTab(key)}>{label}<ArrowRight size={16}/></button>)}</div></section>:['records','cards'].includes(tab)&&role!=='auditor'?selected?<><Detail id={selected} role={role} back={()=>setSelected(null)} {...{refresh,revision}}/>{role==='admin'&&<p className="muted reference">Record ID: {selected}</p>}</>:<Records role={role} cardOnly={tab==='cards'} onOpen={setSelected} {...{refresh,revision}}/>:tab==='admin'&&role==='admin'?<Admin {...{refresh,revision}}/>:tab==='audit'&&['admin','auditor'].includes(role)?<Audit/>:tab==='support'?<Support {...{refresh,revision}}/>:tab==='security'?<AccountSecurity email={session.user.email} role={role}/>:<p>Select an available workspace section.</p>}</div></div>}</main>;
+}

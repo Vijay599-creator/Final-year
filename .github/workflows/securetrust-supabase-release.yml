@@ -1,0 +1,79 @@
+name: SecureTrust Supabase checks
+
+on:
+  pull_request:
+    paths: ['securetrust/**', 'supabase/functions/securetrust-security/**', 'package.json', 'pnpm-lock.yaml', '.github/workflows/securetrust-supabase-release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node --test securetrust/tests/shamir.test.mjs
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test --config securetrust/playwright.config.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: securetrust-static-site
+          path: securetrust/dist
+  edge-type-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check --node-modules-dir=auto supabase/functions/securetrust-security/index.ts
+  staging-integration:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: securetrust-staging
+    env:
+      ST_TEST_PORTAL_ORIGIN: ${{ vars.ST_TEST_PORTAL_ORIGIN }}
+      ST_TEST_SUPABASE_URL: ${{ vars.ST_TEST_SUPABASE_URL }}
+      ST_TEST_PUBLISHABLE_KEY: ${{ vars.ST_TEST_PUBLISHABLE_KEY }}
+      ST_TEST_SERVICE_ROLE_KEY: ${{ secrets.ST_TEST_SERVICE_ROLE_KEY }}
+      ST_STAGE_DATABASE_URL: ${{ secrets.ST_STAGE_DATABASE_URL }}
+      ST_ALLOW_DESTRUCTIVE_STAGE_TESTS: 'yes'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Require a disposable staging stack
+        run: node -e 'const env=process.env; for (const key of ["ST_TEST_PORTAL_ORIGIN","ST_TEST_SUPABASE_URL","ST_TEST_PUBLISHABLE_KEY","ST_TEST_SERVICE_ROLE_KEY","ST_STAGE_DATABASE_URL"]) if (!env[key]) throw Error("Missing "+key); for (const key of ["ST_TEST_SUPABASE_URL","ST_STAGE_DATABASE_URL"]) if (env[key].includes("svgoqdurftehcrmeccvo")) throw Error("Staging must not use the linked development database");'
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Run rollback-only staging SQL assertions
+        run: |
+          PGDATABASE="$ST_STAGE_DATABASE_URL" psql -Xq -v ON_ERROR_STOP=1 -f securetrust/tests/database-workflow.sql
+          PGDATABASE="$ST_STAGE_DATABASE_URL" psql -Xq -v ON_ERROR_STOP=1 -f securetrust/tests/database-security.sql
+      - name: Package the reproducible baseline migration
+        run: |
+          PGDATABASE="$ST_STAGE_DATABASE_URL" psql -XqAt -v ON_ERROR_STOP=1 -f securetrust/database/export-schema.sql > securetrust-baseline.sql
+          grep -q '^CREATE TABLE public.st_passkeys' securetrust-baseline.sql
+          grep -q '^CREATE OR REPLACE FUNCTION public.st_security_take' securetrust-baseline.sql
+          grep -q '^COMMIT;' securetrust-baseline.sql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: securetrust-database-baseline
+          path: securetrust-baseline.sql
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test --config securetrust/playwright.config.mjs

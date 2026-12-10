@@ -1,0 +1,214 @@
+import { createClient, type User } from 'npm:@supabase/supabase-js@2.120.0';
+import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse } from 'npm:@simplewebauthn/server@13.2.2';
+import { split, combine } from 'npm:shamir-secret-sharing@0.0.4';
+
+const url = Deno.env.get('SUPABASE_URL')!;
+const authOptions = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
+const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: authOptions });
+const auth = () => createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: authOptions });
+const origin = Deno.env.get('SECURETRUST_ORIGIN') ?? '';
+const rpId = (() => { try { const parsed = new URL(origin); return parsed.origin === origin && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost')) ? parsed.hostname : ''; } catch { return ''; } })();
+const synthetic = Deno.env.get('SECURETRUST_SYNTHETIC_FACE') === 'enabled';
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const enc = new TextEncoder();
+const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const decode = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const hex = (value: ArrayBuffer) => Array.from(new Uint8Array(value), (v) => v.toString(16).padStart(2, '0')).join('');
+const proof = async (id: string, secret: Uint8Array) => hex(await crypto.subtle.digest('SHA-256', enc.encode(`securetrust-recovery-v1:${id}:${encode(secret)}`)));
+
+class RequestError extends Error { constructor(readonly status: number, message: string) { super(message); } }
+function bad(message = 'The security proof could not be verified.') { throw new RequestError(400, message); }
+function checked<T>(result: { data: T; error: unknown }): T { if (result.error) throw Error('Security storage operation failed'); return result.data; }
+async function limit(lane: string, max: number) {
+  if (!checked(await db.rpc('st_security_limit', { lane, max_hits: max, seconds: 60 }))) throw new RequestError(429, 'Too many requests. Wait one minute.');
+}
+async function audit(actor: string, operation: string, target: string | null = null) { checked(await db.rpc('st_security_event', { actor, operation, target })); }
+async function principal(req: Request) {
+  const token = req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/i)?.[1];
+  if (!token || token.length > 8192) throw new RequestError(401, 'Sign in to continue.');
+  const { data, error } = await auth().auth.getUser(token);
+  if (error || !data.user) throw new RequestError(401, 'Sign in to continue.');
+  return data.user;
+}
+async function requirePassword(user: User, password: unknown) {
+  if (!user.email || typeof password !== 'string' || password.length < 1 || password.length > 256) bad('Enter your current password.');
+  const { data, error } = await auth().auth.signInWithPassword({ email: user.email!, password: password as string });
+  if (error || data.user?.id !== user.id || !data.session) bad('The current password could not be verified.');
+  // Password confirmation is not a second browser session. Revoke its refresh token.
+  const revoked = await db.auth.admin.signOut(data.session!.access_token, 'local');
+  if (revoked.error) throw Error('Unable to close proof session');
+}
+async function ticket(kind: 'register' | 'authenticate', challenge: string, owner: string | null) {
+  checked(await db.from('st_security_challenges').delete().lt('expires_at', new Date().toISOString()));
+  const row = checked(await db.from('st_security_challenges').insert({ kind, challenge, owner_id: owner }).select('id').single());
+  return row!.id;
+}
+async function take(id: unknown, purpose: string, actor: string | null = null) {
+  if (typeof id !== 'string' || !uuid.test(id)) bad();
+  const challenge = checked(await db.rpc('st_security_take', { ticket: id, purpose, actor }));
+  if (typeof challenge !== 'string') throw new RequestError(400, 'The challenge expired or was already used. Start again.');
+  return challenge;
+}
+async function eligible(owner: string) {
+  const account = await db.auth.admin.getUserById(owner);
+  const factors = await db.auth.admin.mfa.listFactors({ userId: owner });
+  const profile = checked(await db.from('st_profiles').select('role').eq('id', owner).maybeSingle());
+  const user = account.data.user;
+  if (account.error || factors.error || !user?.email || !user.email_confirmed_at || profile?.role !== 'beneficiary' || factors.data?.factors.some((f) => f.status === 'verified')) bad('This account cannot use alternative sign-in. Sign in with your password instead.');
+  return user!;
+}
+async function issueSession(user: User) {
+  // Generate an Auth token for this verified identity without sending mail or exposing the link.
+  const email = user.email!;
+  const link = await db.auth.admin.generateLink({ type: 'magiclink', email, options: { redirectTo: new URL('/auth/callback', origin).href } });
+  if (link.error || link.data.user.id !== user.id) bad();
+  const result = await auth().auth.verifyOtp({ token_hash: link.data.properties.hashed_token, type: 'magiclink' });
+  const session = result.data.session;
+  if (result.error || result.data.user?.id !== user.id || !session) bad();
+  return { access_token: session!.access_token, refresh_token: session!.refresh_token };
+}
+async function readBody(req: Request) {
+  if (!req.headers.get('content-type')?.startsWith('application/json') || !req.body) bad('Expected JSON.');
+  const reader = req.body!.getReader(); const chunks: Uint8Array[] = []; let size = 0;
+  while (true) { const { value, done } = await reader.read(); if (done) break; size += value.length; if (size > 24576) { await reader.cancel(); throw new RequestError(413, 'Request too large.'); } chunks.push(value); }
+  let content: unknown;
+  try { const bytes = new Uint8Array(size); let offset = 0; for (const part of chunks) { bytes.set(part, offset); offset += part.length; } content = JSON.parse(new TextDecoder().decode(bytes)); }
+  catch { bad('Expected JSON.'); }
+  if (!content || typeof content !== 'object' || Array.isArray(content)) bad('Expected a JSON object.');
+  return content as Record<string, any>;
+}
+async function handle(body: Record<string, any>, req: Request) {
+  const action = body.action;
+  if (action === 'authenticate_options') {
+    await limit('public:auth_options', 250);
+    const options = await generateAuthenticationOptions({ rpID: rpId, userVerification: 'required', timeout: 90000 });
+    return { options, ticket: await ticket('authenticate', options.challenge, null) };
+  }
+  if (action === 'authenticate_finish') {
+    await limit('public:auth_finish', 250);
+    const expectedChallenge = await take(body.ticket, 'authenticate');
+    if (typeof body.response?.id !== 'string' || body.response.id.length > 1400) bad();
+    const credential = checked(await db.from('st_passkeys').select('id,owner_id,counter,public_key').eq('id', body.response.id).is('revoked_at', null).maybeSingle());
+    if (!credential || body.response.response?.userHandle !== encode(enc.encode(credential.owner_id))) throw new RequestError(400, 'The passkey was not recognized.');
+    await limit(`assert:${credential.owner_id}`, 18);
+    let newCounter: number;
+    try {
+      const result = await verifyAuthenticationResponse({ response: body.response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpId, requireUserVerification: true, credential: { id: credential.id, publicKey: decode(credential.public_key), counter: Number(credential.counter) } });
+      if (!result.verified) bad();
+      newCounter = result.authenticationInfo.newCounter;
+    } catch { return bad(); }
+    const user = await eligible(credential.owner_id);
+    const updated = checked(await db.from('st_passkeys').update({ counter: newCounter, used_at: new Date().toISOString() }).eq('id', credential.id).is('revoked_at', null).eq('counter', credential.counter).select('id').maybeSingle());
+    if (!updated) bad('This passkey changed. Try again.');
+    await audit(user.id, 'passkey_signed_in');
+    return issueSession(user);
+  }
+  if (action === 'recovery_finish') {
+    await limit('public:recovery_finish', 120);
+    if (!Array.isArray(body.shares) || body.shares.length < 2 || body.shares.length > 8) bad('Enter 2–8 recovery shares, one per line.');
+    const parts = body.shares.map((item: unknown) => {
+      if (typeof item !== 'string') throw new RequestError(400, 'Invalid recovery share.');
+      const result = /^strec1\.([a-f0-9-]{36})\.([A-Za-z0-9_-]{44})$/.exec(item);
+      if (!result || !uuid.test(result[1])) throw new RequestError(400, 'Invalid recovery share.');
+      return { id: result[1], value: result[2] };
+    });
+    const id = parts[0].id;
+    if (parts.some((part: { id: string }) => part.id !== id) || new Set(parts.map((p: { value: string }) => p.value)).size !== parts.length) bad('Use distinct shares from the same kit.');
+    await limit(`kit:${id}`, 6);
+    const kit = checked(await db.from('st_recovery_kits').select('owner_id,threshold,share_count').eq('id', id).maybeSingle());
+    let candidate: string | null = null;
+    if (kit && parts.length >= kit.threshold && parts.length <= kit.share_count) {
+      try { const secret = await combine(parts.map((part: { value: string }) => decode(part.value))); candidate = await proof(id, secret); secret.fill(0); } catch { /* Count an invalid reconstruction as an attempt. */ }
+    }
+    const owner = checked(await db.rpc('st_recover', { kit: id, candidate }));
+    if (typeof owner !== 'string') throw new RequestError(400, 'Recovery failed. The kit may be invalid, expired, used or locked.');
+    return issueSession(await eligible(owner));
+  }
+  const user = await principal(req);
+  await limit(`user:${user.id}`, 25);
+  if (action === 'face_run' || action === 'face_clear') {
+    if (action === 'face_clear') {
+      checked(await db.from('st_face_trials').delete().eq('owner_id', user.id));
+      await audit(user.id, 'face_history_deleted');
+      return { ok: true };
+    }
+    if (!synthetic) throw new RequestError(503, 'The synthetic face provider is not enabled in this environment.');
+    if (body.consent !== 'no-upload-v1' || !['pass','fail'].includes(body.scenario)) bad('Explicit consent and a test scenario are required.');
+    await limit(`face:${user.id}`, 6);
+    const outcome = body.scenario === 'pass' ? 'synthetic_pass' : 'synthetic_fail';
+    const trial = checked(await db.from('st_face_trials').insert({ owner_id: user.id, consent_version: body.consent, outcome }).select('id,outcome,tested_at').single());
+    await audit(user.id, 'face_trial', trial!.id);
+    return trial;
+  }
+  if (action === 'status') {
+    const keys = checked(await db.from('st_passkeys').select('id,label,created_at,used_at').eq('owner_id', user.id).is('revoked_at', null).order('created_at', { ascending: false }));
+    const kit = checked(await db.from('st_recovery_kits').select('id,threshold,share_count,attempts,expires_at,revoked_at,consumed_at').eq('owner_id', user.id).maybeSingle());
+    return { keys, kit, synthetic };
+  }
+  if (action === 'register_options' || action === 'recovery_create') await eligible(user.id);
+  if (['register_options','recovery_create','recovery_revoke','passkey_revoke'].includes(action)) await requirePassword(user, body.password);
+  switch (action) {
+    case 'register_options': {
+      const keys = checked(await db.from('st_passkeys').select('id').eq('owner_id', user.id).is('revoked_at', null).limit(10));
+      if (keys!.length >= 10) bad('Remove an old passkey before adding another.');
+      const options = await generateRegistrationOptions({ rpName: 'PM-JAY SecureTrust', rpID: rpId, userID: enc.encode(user.id), userName: user.email!, attestationType: 'none', timeout: 90000, excludeCredentials: keys!.map(({ id }) => ({ id })), authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
+      return { options, ticket: await ticket('register', options.challenge, user.id) };
+    }
+    case 'register_finish': {
+      const expectedChallenge = await take(body.ticket, 'register', user.id);
+      const label = typeof body.label === 'string' ? body.label.trim().slice(0, 50) : '';
+      if (!label) bad('Enter a name for this device.');
+      let credential;
+      try {
+        const result = await verifyRegistrationResponse({ response: body.response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpId, requireUserVerification: true });
+        if (!result.verified || !result.registrationInfo) bad();
+        credential = result.registrationInfo!.credential;
+      } catch { return bad(); }
+      checked(await db.from('st_passkeys').insert({ id: credential.id, owner_id: user.id, counter: credential.counter, label, public_key: encode(credential.publicKey) }));
+      await audit(user.id, 'passkey_registered');
+      return { ok: true };
+    }
+    case 'passkey_revoke': {
+      if (typeof body.id !== 'string' || !/^[A-Za-z0-9_-]{1,1400}$/.test(body.id)) bad();
+      const row = checked(await db.from('st_passkeys').update({ revoked_at: new Date().toISOString() }).eq('owner_id', user.id).eq('id', body.id).is('revoked_at', null).select('id').maybeSingle());
+      if (!row) bad('Passkey not found.');
+      await audit(user.id, 'passkey_revoked');
+      return { ok: true };
+    }
+    case 'recovery_create': {
+      const { threshold, count } = body;
+      if (!Number.isInteger(threshold) || !Number.isInteger(count) || threshold < 2 || threshold > count || count > 8) bad('Use 2–8 shares and a threshold no greater than the share count.');
+      const id = crypto.randomUUID();
+      const secret = crypto.getRandomValues(new Uint8Array(32));
+      const shares = await split(secret, count, threshold);
+      const digest = await proof(id, secret); secret.fill(0);
+      checked(await db.from('st_recovery_kits').upsert({ id, owner_id: user.id, threshold, share_count: count, proof: digest, attempts: 0, expires_at: new Date(Date.now() + 30 * 86400000).toISOString(), consumed_at: null, revoked_at: null }, { onConflict: 'owner_id' }));
+      await audit(user.id, 'recovery_created', id);
+      return { shares: shares.map((share) => `strec1.${id}.${encode(share)}`) };
+    }
+    case 'recovery_revoke': {
+      const row = checked(await db.from('st_recovery_kits').update({ revoked_at: new Date().toISOString() }).eq('owner_id', user.id).is('revoked_at', null).is('consumed_at', null).select('id').maybeSingle());
+      if (row) await audit(user.id, 'recovery_revoked', row.id);
+      return { ok: true };
+    }
+    default: throw new RequestError(404, 'Unknown operation.');
+  }
+}
+
+Deno.serve(async (req) => {
+  const requestOrigin = req.headers.get('Origin');
+  const configured = origin !== '' && new URL(origin).origin === origin && (origin.startsWith('https://') || rpId === 'localhost');
+  const headers: Record<string,string> = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+  if (configured && requestOrigin === origin) headers['Access-Control-Allow-Origin'] = origin;
+  const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers });
+  if (!configured) return json({ error: 'Security features require the configured portal origin.' }, 503);
+  if (requestOrigin !== origin) return json({ error: 'Unrecognized portal origin.' }, 403);
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
+  try { return json(await handle(await readBody(req), req)); }
+  catch (error) {
+    if (error instanceof RequestError) return json({ error: error.message }, error.status);
+    console.error('[securetrust-security] Security operation failed');
+    return json({ error: 'The security service could not complete this request. Try again later.' }, 503);
+  }
+});
