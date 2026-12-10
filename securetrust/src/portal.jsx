@@ -1,34 +1,30 @@
 import React, { useState } from 'react';
-import { Auth } from '@supabase/auth-ui-react';
-import { ThemeSupa } from '@supabase/auth-ui-shared';
-import { ArrowRight, HeartPulse, UserRound, BriefcaseBusiness, LockKeyhole, ShieldCheck, Search, CreditCard, QrCode, ChevronRight, CircleHelp, Accessibility, Languages, Megaphone, Menu, X, Fingerprint } from 'lucide-react';
+import { ArrowRight, Accessibility, Languages, Menu, X, HeartPulse, ShieldCheck, ChevronRight, CircleHelp, Megaphone, CreditCard, QrCode, Search } from 'lucide-react';
 import { supabase } from './integrations/supabase/client';
 import { copy } from './copy';
-import { AlternativeSignIn } from './account-security';
+import { PortalLogin } from './portal-login';
+import './portal.css';
 
 export function Brand() {
   return <a className="brand" href="/" aria-label="PM-JAY SecureTrust home"><span className="brand-mark"><HeartPulse size={25}/></span><span><strong>PM-JAY <b>SecureTrust</b></strong><small>BENEFICIARY SERVICES</small></span></a>;
 }
 
 export function Header({ lang, setLang, large, setLarge, signedIn }) {
-  const [open,setOpen] = useState(false);
+  const [open,setOpen]=useState(false);
+  const [error,setError]=useState('');
   const c=copy[lang];
-  return <><a className="skip" href="#main">Skip to content</a><div className="utility"><div className="wrap utility-inner"><span><ShieldCheck size={14}/>{c.utility}</span><div><button onClick={()=>setLarge(!large)} aria-pressed={large}><Accessibility size={15}/><span>Accessibility</span><b>{large?'A−':'A+'}</b></button><button onClick={()=>setLang(lang==='en'?'hi':'en')}><Languages size={15}/>{c.lang}</button></div></div></div><header className="header"><div className="wrap header-inner"><Brand/><button className="menu-toggle icon-button" aria-expanded={open} aria-controls="primary-nav" aria-label={open?'Close menu':'Open menu'} onClick={()=>setOpen(!open)}>{open?<X/>:<Menu/>}</button><nav id="primary-nav" aria-label="Main navigation" className={open?'nav nav-open':'nav'}>{[['/',c.nav[0]],['/help#how',c.nav[1]],['/verify',c.nav[2]],['/help',c.nav[3]]].map(([href,label],i)=><a key={href} href={href} className={(i!==1&&location.pathname===href)?'current':''} onClick={()=>setOpen(false)}>{label}</a>)}</nav>{signedIn?<button className="header-cta" onClick={async()=>{const {error}=await supabase.auth.signOut();if(error) alert('Unable to sign out. Please retry.');else location.assign('/');}}>Sign out</button>:<a className="header-cta" href="/#signin">Portal login <ArrowRight size={15}/></a>}</div></header></>;
-}
-
-const authTheme={theme:ThemeSupa,variables:{default:{colors:{brand:'#17634f',brandAccent:'#104e3e',inputBorder:'#d9e1dc',inputBorderFocus:'#17634f',inputText:'#172b25',messageText:'#255848'},radii:{borderRadiusButton:'8px',inputBorderRadius:'8px'},space:{buttonPadding:'12px 15px',inputPadding:'11px 12px'}}}};
-function SignIn({c}) {
-  const [role,setRole]=useState('beneficiary');
-  return <aside className="signin" id="signin" tabIndex={-1}><div className="login-icon"><LockKeyhole size={20}/></div><h2>{c.login}</h2><p className="muted">{c.loginSubtitle}</p><div className="segmented" role="group" aria-label="Account type"><button type="button" aria-pressed={role==='beneficiary'} onClick={()=>setRole('beneficiary')}><UserRound size={16}/>{c.beneficiary}</button><button type="button" aria-pressed={role==='operator'} onClick={()=>setRole('operator')}><BriefcaseBusiness size={16}/>{c.operator}</button></div>{role==='operator'&&<small className="operator-hint">{c.operatorHint}</small>}<Auth key={role} supabaseClient={supabase} appearance={authTheme} theme="light" providers={[]} showLinks={role==='beneficiary'} redirectTo={new URL('/auth/callback',window.location.origin).href}/>{role==='operator'?<a className="reset-link" href="/reset-password">Forgot your password?</a>:<AlternativeSignIn/>}<div className="secure"><ShieldCheck size={15}/>{c.secure}</div></aside>;
-}
-
-function HeroArt() {
-  return <svg className="hero-art" viewBox="0 0 680 525" fill="none" aria-hidden="true"><defs><pattern id="dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#d1e7ae" opacity=".19"/></pattern><radialGradient id="glow"><stop stopColor="#6db58a" stopOpacity=".22"/><stop offset="1" stopColor="#6db58a" stopOpacity="0"/></radialGradient></defs><ellipse cx="481" cy="281" rx="310" ry="244" fill="url(#glow)"/><path d="M244 60h418v460H244z" fill="url(#dots)"/><g stroke="#c9e5ac" opacity=".18"><ellipse cx="489" cy="303" rx="184" ry="157"/><ellipse cx="489" cy="303" rx="218" ry="187"/><ellipse cx="489" cy="303" rx="251" ry="217"/><ellipse cx="489" cy="303" rx="286" ry="246"/></g><path d="M493 189c37 23 74 31 103 34v71c0 62-45 100-103 127-58-27-103-65-103-127v-71c29-3 66-11 103-34Z" fill="#76bb8e" fillOpacity=".1" stroke="#cce7af" strokeOpacity=".36" strokeWidth="2"/><path d="M493 212c26 16 54 25 81 30v50c0 49-32 79-81 105-49-26-81-56-81-105v-50c27-5 55-14 81-30Z" stroke="#cce7af" strokeOpacity=".23"/><path d="M450 302h27l12-27 14 48 10-21h25" stroke="#d4e9b6" strokeOpacity=".65" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/><g stroke="#c3e3ab" strokeOpacity=".52" strokeWidth="2"><path d="M341 346v22m-11-11h22M580 143v24m-12-12h24M626 368v18m-9-9h18"/></g><circle cx="358" cy="252" r="4" fill="#d7eca5" fillOpacity=".55"/><circle cx="620" cy="258" r="3" fill="#d7eca5" fillOpacity=".65"/></svg>;
+  async function signOut() {
+    const {error}=await supabase.auth.signOut({scope:'local'});
+    if(error){setError('Unable to sign out. Please retry.');return;}
+    if(location.pathname!=='/')location.assign('/');
+  }
+  return <><a className="skip" href="#main">Skip to content</a><header className="header bis-header"><div className="wrap header-inner"><Brand/><div className="bis-header-controls"><span className="bis-demo"><ShieldCheck size={14}/>{c.utility}</span><button type="button" aria-label="Accessibility: larger text" title="Accessibility" onClick={()=>setLarge(!large)} aria-pressed={large}><Accessibility size={16}/>{large?'A−':'A+'}</button><button type="button" onClick={()=>setLang(lang==='en'?'hi':'en')}><Languages size={16}/>{c.lang}</button></div></div><div className="bis-menu"><div className="wrap bis-menu-inner"><button type="button" className="menu-toggle icon-button" aria-expanded={open} aria-controls="primary-nav" aria-label={open?'Close menu':'Open menu'} onClick={()=>setOpen(!open)}>{open?<X size={20}/>:<Menu size={20}/>}</button><nav id="primary-nav" aria-label="Main navigation" className={open?'nav nav-open':'nav'}>{[['/',c.nav[0]],['/help#how',c.nav[1]],['/verify',c.nav[2]],['/help',c.nav[3]]].map(([href,label],i)=><a key={href} href={href} className={i!==1&&location.pathname===href?'current':''} onClick={()=>setOpen(false)}>{label}</a>)}</nav>{signedIn?<button className="bis-menu-action" onClick={signOut}>Sign out</button>:<a className="bis-menu-action" href="/#signin">{c.login}<ArrowRight size={15}/></a>}</div></div>{error&&<p className="wrap error" role="alert">{error}</p>}</header></>;
 }
 
 export function Landing({lang}) {
   const c=copy[lang];
-  return <main id="main"><div className="notice"><div className="wrap"><span><Megaphone size={15}/><strong>Portal notice</strong></span><p>{c.notice}</p><a href="/help#notices">Learn more <ChevronRight size={14}/></a></div></div><section className="hero"><div className="wrap hero-inner"><HeroArt/><div className="hero-copy"><p className="eyebrow"><span/>{c.eyebrow}</p><h1>{c.headline[0]}<br/><em>{c.headline[1]}</em></h1><p className="hero-description">{c.description}</p><div className="hero-checks"><span><ShieldCheck size={18}/>{c.checks[0]}</span><span><Fingerprint size={18}/>{c.checks[1]}</span></div></div><SignIn c={c}/></div></section><section className="services wrap" id="services"><p className="section-label"><span/>{c.label}</p><h2>{c.services}</h2><p className="muted">{c.intro}</p><div className="feature-grid">{c.features.map(([title,subtitle,cta],i)=>{const Icon=[Search,CreditCard,QrCode][i];return <article className="feature" key={title}><div className={`feature-icon tint-${i}`}><Icon size={23}/></div><h3>{title}</h3><p>{subtitle}</p><a href={i===2?'/verify':'/#signin'}>{cta}<ArrowRight size={16}/></a></article>;})}</div></section></main>;
+  const icons=[Search,CreditCard,QrCode];
+  return <main id="main" className="bis-landing"><div className="bis-notice"><div className="wrap"><Megaphone size={16}/><p>{c.notice}</p><a href="/help#notices">{c.learnMore}<ChevronRight size={15}/></a></div></div><div className="wrap bis-main-grid"><section className="bis-banner" aria-labelledby="banner-title"><div className="bis-banner-copy"><span>{c.eyebrow}</span><h1 id="banner-title">{c.portalTitle}</h1><p>{c.description}</p><a href="/help#how">{c.nav[1]} <ArrowRight size={15}/></a></div></section><PortalLogin c={c}/></div><nav aria-label={c.label} className="wrap bis-services">{c.features.map(([title,,cta],i)=>{const Icon=icons[i];return <a href={i===2?'/verify':'/#signin'} key={title}><Icon size={22}/><span><strong>{title}</strong><small>{cta}</small></span><ChevronRight size={16}/></a>;})}</nav></main>;
 }
 
 export function Help() {
@@ -36,5 +32,5 @@ export function Help() {
 }
 
 export function Footer() {
-  return <footer><div className="wrap footer-inner"><Brand/><p>Independent demonstration. Not a government service.</p><div><a href="/help#privacy">Privacy & terms</a><a href="/help"><CircleHelp size={15}/> Help center</a></div></div></footer>;
+  return <footer className="bis-footer"><div className="wrap footer-inner"><Brand/><p>Independent demonstration. Not a government service.</p><div><a href="/help#privacy">Privacy & terms</a><a href="/help"><CircleHelp size={15}/> Help center</a></div></div></footer>;
 }
