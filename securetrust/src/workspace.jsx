@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, CreditCard, FileCheck2, Headphones, Hospital, LayoutGrid, Printer, Search, Settings, ShieldCheck, User, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CreditCard, FileCheck2, Headphones, Hospital, LayoutGrid, Printer, QrCode, Search, Settings, ShieldCheck, User, UsersRound } from 'lucide-react';
 import { supabase } from './integrations/supabase/client';
 import { roles, status } from './copy';
 import { AccountSecurity } from './account-security';
@@ -9,7 +9,7 @@ import {
   MemberEkyc, CardDownload, OperatorEkyc, RoleSwitch,
   ReviewWorklist, CaseReview, CardStatusLookup, CardActions,
   AgencyWorkspace, CardDelivery, FamilyAddition, IdentityLink,
-  HospitalSearch, Referrals, ReferralInbox, SecurityAlerts,
+  HospitalSearch, Referrals, ReferralInbox, SecurityAlerts, VerifyCardQr,
   requestStatusLabel, requestKindLabel, ekycStatusLabel, fulfillmentLabel, fmtDate,
 } from './bis-workflows';
 
@@ -405,7 +405,8 @@ export function Workspace({ session }) {
     ...(role && role !== 'auditor' ? [['records', 'Beneficiary records', UsersRound]] : []),
     ...(role === 'beneficiary' ? [['cards', 'Card status', CreditCard], ['hospitals', 'Hospitals', Hospital]] : []),
     ...(isOperator && !operatorVerified ? [['op-ekyc', 'Operator e-KYC', FileCheck2]] : []),
-    ...(['isa', 'sha'].includes(role) ? [['review', 'Review worklist', FileCheck2], ['card-status', 'Card status lookup', Search], ...(role === 'sha' ? [['card-actions', 'Card actions', ShieldCheck], ['security', 'Security monitoring', ShieldCheck]] : [])] : []),
+    ...(isOperator ? [['verify-qr', 'Verify card QR', QrCode], ['monitoring', 'Security monitoring', ShieldCheck]] : []),
+    ...(['isa', 'sha'].includes(role) ? [['review', 'Review worklist', FileCheck2], ['card-status', 'Card status lookup', Search], ...(role === 'sha' ? [['card-actions', 'Card actions', ShieldCheck], ['monitoring', 'Security monitoring', ShieldCheck]] : [])] : []),
     ...(role === 'agency' ? [['agency', 'Agency fulfillment', Printer]] : []),
     ...(role === 'hospital' && profile.data?.hospital_id ? [['referrals', 'Referral inbox', Hospital]] : []),
     ...(role === 'admin' ? [['admin', 'Access management', Settings]] : []),
@@ -455,7 +456,9 @@ export function Workspace({ session }) {
               <CardStatusLookup role={role} />
             ) : tab === 'card-actions' && role === 'sha' ? (
               <CardActions refresh={refresh} />
-            ) : tab === 'security' && role === 'sha' ? (
+            ) : tab === 'verify-qr' && isOperator ? (
+              <VerifyCardQr />
+            ) : tab === 'monitoring' && (role === 'sha' || isOperator) ? (
               <SecurityAlerts />
             ) : tab === 'agency' && role === 'agency' ? (
               <AgencyWorkspace refresh={refresh} />

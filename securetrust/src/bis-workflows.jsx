@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Download, Fingerprint, ScanFace, Search, Share2, ShieldCheck, ShieldAlert, UserCheck } from 'lucide-react';
+import { ArrowLeft, Camera, CheckCircle2, Download, Fingerprint, QrCode, ScanFace, Search, Share2, ShieldCheck, ShieldAlert, UserCheck } from 'lucide-react';
 import QRCode from 'qrcode';
+import jsQR from 'jsqr';
 import { supabase } from './integrations/supabase/client';
 import { security, securityError } from './security-api';
 
@@ -222,6 +223,11 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
   const [share, setShare] = useState(null);
   const [historyRevision, setHistoryRevision] = useState(0);
   const history = useRows(() => supabase.from('st_card_downloads').select('id,downloaded_at').eq('card_id', card.id).order('downloaded_at', { ascending: false }).limit(20), [card.id, historyRevision]);
+  useEffect(() => {
+    if (!qr) return;
+    const timer = window.setTimeout(() => setQr(null), Math.max(0, Date.parse(qr.expiresAt) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [qr]);
   const inactive = card.status === 'deactivated' || card.revoked_at ? 'Deactivated' : new Date(card.expires_at) <= new Date() ? 'Expired' : '';
 
   async function start() {
@@ -271,7 +277,7 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
       const { data, error: e } = await supabase.rpc('st_card_token', { card: card.id });
       if (e || typeof data !== 'string') throw new Error('Unable to generate a QR code.');
       const url = new URL('/verify', location.origin); url.hash = data;
-      setQr({ href: url.href, image: await QRCode.toDataURL(url.href, { width: 340, margin: 3, errorCorrectionLevel: 'M' }) });
+      setQr({ href: url.href, image: await QRCode.toDataURL(url.href, { width: 340, margin: 3, errorCorrectionLevel: 'M' }), expiresAt: new Date(Date.now() + 5 * 60000).toISOString() });
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -289,6 +295,13 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
   async function copyShare() {
     try { await navigator.clipboard.writeText(share.url); setNotice('Demo link copied.'); }
     catch { setNotice('Select the link and copy it manually.'); }
+  }
+  async function shareLink() {
+    setNotice('');
+    try { await navigator.share({ title: 'BIS Workflow Lab demonstration card', url: share.url }); }
+    catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) setNotice('Sharing is unavailable. You can copy the link instead.');
+    }
   }
 
   return (
@@ -315,8 +328,9 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
             </form>
           )}
           {qr && (
-            <div className="qr">
+            <div className="qr" role="status">
               <img src={qr.image} width="170" height="170" alt="Signed test card verification QR code" />
+              <p className="field-note">Valid for one verification. Expires at {new Date(qr.expiresAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short' })}.</p>
               <a href={qr.href} target="_blank" rel="noopener noreferrer">Open public verification</a>
             </div>
           )}
@@ -328,7 +342,10 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
               <>
                 <label>Share link<input value={share.url} readOnly onFocus={e => e.target.select()} /></label>
                 <p className="field-note">Expires {fmtDate(share.expiresAt)}</p>
-                <button className="secondary" onClick={copyShare}>Copy share link</button>
+                <div className="actions">
+                  <button className="secondary" onClick={copyShare}>Copy share link</button>
+                  {typeof navigator.share === 'function' && <button className="secondary" onClick={shareLink}><Share2 size={16} /> Share link</button>}
+                </div>
               </>
             )}
           </div>
@@ -337,7 +354,11 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
       {notice && <p role="status" className="field-note">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <h4>Your download history</h4>
-      <Feedback state={history} />
+      {history.error ? (
+        <p role="alert" className="error">Download history could not be loaded.{' '}
+          <button type="button" className="secondary" onClick={() => setHistoryRevision(v => v + 1)}>Try again</button>
+        </p>
+      ) : <Feedback state={history} />}
       {history.data?.length === 0 && <p className="muted">You have no downloads for this card.</p>}
       {history.data?.map(d => <p key={d.id} className="field-note"><time dateTime={d.downloaded_at}>{fmtDate(d.downloaded_at)}</time></p>)}
     </div>
@@ -1420,6 +1441,143 @@ export function ReferralInbox({ profile, refresh }) {
           {r.status === 'accepted' && <button className="secondary" disabled={busy} onClick={() => setStatus(r.id, 'completed')}>Mark completed</button>}
         </div>
       ))}
+    </section>
+  );
+}
+
+const qrVerifyStatus = {
+  valid_test: ['Valid test record', 'This test card is active. It does not establish coverage or identity.'],
+  invalid: ['Invalid QR', 'This code is malformed or its signature could not be verified.'],
+  expired: ['Expired QR', 'The validity window for this test card has ended.'],
+  revoked: ['Revoked card', 'The issuing portal has revoked this test card.'],
+  unknown: ['Unknown record', 'The signed code could not be matched to a card.'],
+  unavailable: ['Verification service unavailable', 'Please try again later. No result was recorded.'],
+};
+
+function qrTokenFrom(value) {
+  const trimmed = (value || '').trim();
+  if (trimmed.startsWith('st1.')) return trimmed;
+  try {
+    const url = new URL(trimmed);
+    return url.pathname.replace(/\/$/, '') === '/verify' ? url.hash.slice(1) : '';
+  } catch { return ''; }
+}
+
+function decodeQrImage(source, width, height, canvas) {
+  const scale = Math.min(1, 1600 / Math.max(width, height));
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  return jsQR(data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })?.data;
+}
+
+export function VerifyCardQr() {
+  const [cameraOn, setCameraOn] = useState(false);
+  const [payload, setPayload] = useState('');
+  const [result, setResult] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [decodingImage, setDecodingImage] = useState(false);
+  const videoRef = useRef(null);
+
+  useEffect(() => {
+    if (!cameraOn) return undefined;
+    let cancelled = false;
+    let stream;
+    let timer;
+    const preview = videoRef.current;
+    const canvas = document.createElement('canvas');
+    async function startCamera() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable');
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' } } });
+        if (cancelled) { stream.getTracks().forEach(track => track.stop()); return; }
+        preview.srcObject = stream;
+        await preview.play();
+        if (cancelled) return;
+        timer = window.setInterval(() => {
+          if (!preview.videoWidth || !preview.videoHeight) return;
+          try {
+            const scanned = decodeQrImage(preview, preview.videoWidth, preview.videoHeight, canvas);
+            if (scanned) { setPayload(scanned); setCameraOn(false); }
+          } catch {
+            setError('Camera capture failed. Upload a QR image or paste its payload.');
+            setCameraOn(false);
+          }
+        }, 250);
+      } catch {
+        if (cancelled) return;
+        setError('Camera access is unavailable. Upload a QR image or paste its payload.');
+        setCameraOn(false);
+      }
+    }
+    startCamera();
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      stream?.getTracks().forEach(track => track.stop());
+      if (preview) preview.srcObject = null;
+    };
+  }, [cameraOn]);
+
+  async function readImage(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setCameraOn(false); setError(''); setResult(''); setPayload(''); setDecodingImage(true);
+    let image;
+    try {
+      if (file.size > 12 * 1024 * 1024) { setError('Choose an image smaller than 12 MB.'); return; }
+      image = await createImageBitmap(file);
+      const scanned = decodeQrImage(image, image.width, image.height, document.createElement('canvas'));
+      if (scanned) setPayload(scanned);
+      else setError('The image does not contain a readable QR code.');
+    } catch { setError('The image could not be opened. Try a PNG or JPEG.'); }
+    finally { image?.close(); setDecodingImage(false); }
+  }
+
+  async function verify(event) {
+    event.preventDefault();
+    const token = qrTokenFrom(payload);
+    if (!token) { setResult('invalid'); return; }
+    setBusy(true); setError(''); setResult('');
+    try {
+      const { data, error: e } = await supabase.rpc('st_verify_card', { token });
+      setResult(!e && Object.hasOwn(qrVerifyStatus, data) ? data : 'unavailable');
+    } catch { setResult('unavailable'); }
+    finally { setBusy(false); }
+  }
+
+  const ResultIcon = result === 'valid_test' ? ShieldCheck : ShieldAlert;
+  return (
+    <section className="panel" aria-label="Verify card QR">
+      <h2>Verify card QR</h2>
+      <p className="muted">Scan a beneficiary card QR with your camera, upload a QR image, or paste the verification link or code. This checks SecureTrust test cards only and never displays beneficiary information.</p>
+      {error && <p role="alert" className="error">{error}</p>}
+      <form className="stack" onSubmit={verify}>
+        <div className="actions">
+          <button type="button" className="secondary" disabled={busy || decodingImage} onClick={() => { if (!cameraOn) { setResult(''); setError(''); setPayload(''); } setCameraOn(!cameraOn); }}>
+            <Camera size={16} /> {cameraOn ? 'Stop camera' : 'Scan with camera'}
+          </button>
+        </div>
+        {cameraOn && <video ref={videoRef} playsInline muted aria-label="QR camera preview" className="camera-preview qr-scanner-preview" />}
+        <label>Upload QR image<input type="file" accept="image/*" onChange={readImage} disabled={busy || decodingImage} /></label>
+        {decodingImage && <p role="status">Reading QR image…</p>}
+        <label>QR payload or verification link
+          <textarea rows={3} maxLength={512} spellCheck={false} placeholder="Scan, upload, or paste the beneficiary card QR payload" value={payload} disabled={busy || decodingImage} onChange={e => { setPayload(e.target.value); setResult(''); setError(''); }} required />
+        </label>
+        <button className="primary" disabled={busy || decodingImage || !payload.trim()}><ShieldCheck size={16} /> {busy ? 'Verifying…' : 'Verify card QR'}</button>
+      </form>
+      <div role="status" aria-live="polite">
+        {result && (
+          <div className={`verification-result ${result === 'valid_test' ? 'valid' : ''}`}>
+            <ResultIcon size={23} />
+            <div><strong>{qrVerifyStatus[result][0]}</strong><p>{qrVerifyStatus[result][1]}</p></div>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
