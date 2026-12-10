@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Auth } from '@supabase/auth-ui-react';
 import { ThemeSupa } from '@supabase/auth-ui-shared';
 import { LockKeyhole, Smartphone } from 'lucide-react';
@@ -10,6 +10,32 @@ import { authError } from './session';
 const appearance={theme:ThemeSupa,style:{message:{overflowWrap:'anywhere'}},variables:{default:{colors:{brand:'#194b80',brandAccent:'#10385f',inputBorder:'#cdd5df',inputBorderFocus:'#21578e',inputText:'#1c2c42',messageText:'#273b51'},radii:{borderRadiusButton:'4px',inputBorderRadius:'4px'},space:{buttonPadding:'10px 14px',inputPadding:'10px 12px'}}}};
 const localization={variables:{sign_up:{confirmation_text:'Check your inbox for the confirmation link, then return here and sign in.'}}};
 
+function OtpBoxes({value,onChange,disabled,label}) {
+  const refs=useRef([]);
+  function setDigit(index,raw) {
+    const digits=raw.replace(/\D/g,'');
+    if(!digits)return;
+    const next=value.split('');
+    let cursor=index;
+    for(const digit of digits){
+      if(cursor>5)break;
+      next[cursor]=digit;cursor++;
+    }
+    onChange(next.join(''));
+    const focusIndex=Math.min(cursor,5);
+    refs.current[focusIndex]?.focus();
+  }
+  function handleKey(index,event) {
+    if(event.key==='Backspace'&&!value[index]&&index>0)refs.current[index-1]?.focus();
+  }
+  return <fieldset className="otp-boxes">
+    <legend>{label}</legend>
+    <div className="otp-row">
+      {[0,1,2,3,4,5].map(index=><input key={index} ref={el=>{refs.current[index]=el;}} type="text" inputMode="numeric" autoComplete={index===0?'one-time-code':'off'} maxLength={index===0?6:1} aria-label={`${label} digit ${index+1}`} value={value[index]||''} disabled={disabled} onChange={e=>setDigit(index,e.target.value)} onKeyDown={e=>handleKey(index,e)} onFocus={e=>e.target.select()}/>)}
+    </div>
+  </fieldset>;
+}
+
 function BeneficiaryOtp({c}) {
   const [mobile,setMobile]=useState('');
   const [code,setCode]=useState('');
@@ -17,11 +43,18 @@ function BeneficiaryOtp({c}) {
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [error,setError]=useState('');
+  const [cooldown,setCooldown]=useState(0);
+  const [attempts,setAttempts]=useState(0);
+  useEffect(()=>{
+    if(cooldown<=0)return;
+    const timer=setTimeout(()=>setCooldown(v=>v-1),1000);
+    return ()=>clearTimeout(timer);
+  },[cooldown]);
   async function send(event) {
-    event.preventDefault();setBusy(true);setError('');setMessage('');
+    event?.preventDefault();setBusy(true);setError('');setMessage('');
     try {
       await security('mobile_otp_send',{mobile});
-      setStep('otp');setMessage(c.otpSent);
+      setStep('otp');setCode('');setAttempts(0);setCooldown(60);setMessage(c.otpSent);
     } catch(e){setError(securityError(e));}
     finally{setBusy(false);}
   }
@@ -30,7 +63,10 @@ function BeneficiaryOtp({c}) {
     try {
       const tokens=await security('mobile_otp_verify',{mobile,code});
       await acceptSession(tokens);
-    } catch(e){setError(securityError(e));}
+    } catch(e){
+      setAttempts(v=>v+1);setCode('');
+      setError(securityError(e));
+    }
     finally{setBusy(false);}
   }
   return <div className="bis-otp">
@@ -42,11 +78,12 @@ function BeneficiaryOtp({c}) {
         </form>
       : <form className="stack" onSubmit={verify}>
           <p role="status">{message}</p>
-          <label>{c.otpLabel}<input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))} required/></label>
-          <button className="primary" disabled={busy}>{busy?'Verifying…':c.verifyOtp}</button>
+          <OtpBoxes label={c.otpLabel} value={code} onChange={setCode} disabled={busy}/>
+          {attempts>0&&<p className="muted" role="status">{c.otpAttemptsLeft.replace('{n}',String(Math.max(0,5-attempts)))}</p>}
+          <button className="primary" disabled={busy||code.length<6}>{busy?'Verifying…':c.verifyOtp}</button>
           <div className="bis-auth-links">
-            <button type="button" onClick={send} disabled={busy}>{c.resendOtp}</button>
-            <button type="button" onClick={()=>{setStep('mobile');setCode('');setMessage('');setError('');}}>{c.changeNumber}</button>
+            <button type="button" onClick={send} disabled={busy||cooldown>0}>{cooldown>0?`${c.resendOtp} (${cooldown}s)`:c.resendOtp}</button>
+            <button type="button" onClick={()=>{setStep('mobile');setCode('');setMessage('');setError('');setAttempts(0);setCooldown(0);}}>{c.changeNumber}</button>
           </div>
         </form>}
     {error&&<p className="error" role="alert">{error}</p>}

@@ -88,11 +88,41 @@ async function ensureBeneficiary(mobile: string) {
   }
   return created.data.user;
 }
+async function deliverOtpSms(mobile: string, code: string): Promise<'sms' | 'demo'> {
+  const authKey = Deno.env.get('MSG91_AUTH_KEY');
+  const sender = Deno.env.get('MSG91_SENDER_ID');
+  if (!authKey || !sender) {
+    console.log('[securetrust-security] Mobile OTP issued (demo delivery)', { mobile: `+91${mobile.slice(2)}`, code });
+    return 'demo';
+  }
+  try {
+    const response = await fetch('https://api.msg91.com/api/v5/sms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', authkey: authKey },
+      body: JSON.stringify({
+        sender,
+        route: '4',
+        country: '91',
+        sms: [{ message: `Your SecureTrust OTP is ${code}. It is valid for 5 minutes. Do not share it with anyone.`, to: [mobile] }],
+      }),
+    });
+    if (!response.ok) throw Error(`MSG91 responded ${response.status}`);
+    console.log('[securetrust-security] Mobile OTP sent via SMS', { mobile: `+91${mobile.slice(2)}` });
+    return 'sms';
+  } catch {
+    console.log('[securetrust-security] Mobile OTP issued (SMS gateway unavailable, demo fallback)', { mobile: `+91${mobile.slice(2)}`, code });
+    return 'demo';
+  }
+}
 async function sendMobileOtp(mobile: string) {
+  const latest = checked(await db.from('st_mobile_otps').select('created_at').eq('mobile', mobile).is('consumed_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle());
+  if (latest && Date.now() - new Date(latest.created_at).getTime() < 30000) {
+    throw new RequestError(429, 'Please wait 30 seconds before requesting another code.');
+  }
   const code = String(Math.floor(100000 + Math.random() * 900000));
   checked(await db.from('st_mobile_otps').insert({ mobile, code_hash: await otpHash(mobile, code) }));
-  console.log('[securetrust-security] Mobile OTP issued', { mobile: `+91${mobile.slice(2)}`, code });
-  return { ok: true };
+  const delivered = await deliverOtpSms(mobile, code);
+  return { ok: true, delivered };
 }
 async function verifyMobileOtp(mobile: string, code: unknown) {
   if (typeof code !== 'string' || !/^\d{6}$/.test(code)) bad('Enter the 6-digit code sent to your mobile.');

@@ -112,11 +112,41 @@ function Profile({session}) {
   return <section className="panel"><span className="pill">Account profile</span><h2>Your account</h2>{isBeneficiary?<p>Mobile: {profile.data?.mobile?`+91 ${profile.data.mobile.slice(2)}`:'Not linked — link it in Account security'}</p>:<p>Email: {session.user.email}</p>}<p>Role: {profile.data?.role||'—'} ({roles[profile.data?.role]?.[0]||'SecureTrust member'})</p><p>Member since: {profile.data?.created_at?new Date(profile.data.created_at).toLocaleDateString(undefined,{dateStyle:'medium'}):'—'}</p>{!isBeneficiary&&<><h3>Change password</h3><form className="stack" onSubmit={changePassword}><label>Current password<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label><label>New password<input type="password" autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} required minLength={10}/></label><button className="primary" disabled={busy}>{busy?'Updating…':'Update password'}</button>{message&&<p role="status">{message}</p>}</form></>}</section>;
 }
 
+function OnboardingBanner({session,onSecurity}) {
+  const [state,setState]=useState({loading:true,hasPasskey:false,mobile:null});
+  const [dismissed,setDismissed]=useState(()=>{try{return localStorage.getItem(`st-onboard-dismissed-${session.user.id}`)==='1';}catch{return false;}});
+  useEffect(()=>{
+    let active=true;
+    (async()=>{
+      try{
+        const [{data:profile},{data:keys}]=await Promise.all([
+          supabase.from('st_profiles').select('mobile').eq('id',session.user.id).maybeSingle(),
+          supabase.from('st_passkeys').select('id').eq('owner_id',session.user.id).is('revoked_at',null).limit(1),
+        ]);
+        if(active)setState({loading:false,hasPasskey:Boolean(keys?.length),mobile:profile?.mobile||null});
+      }catch{if(active)setState({loading:false,hasPasskey:false,mobile:null});}
+    })();
+    return ()=>{active=false;};
+  },[session.user.id]);
+  if(state.loading||dismissed||(state.hasPasskey&&state.mobile))return null;
+  function dismiss(){setDismissed(true);try{localStorage.setItem(`st-onboard-dismissed-${session.user.id}`,'1');}catch{}}
+  return <section className="panel onboarding-banner" aria-label="Finish setting up sign-in">
+    <div>
+      <h2>Finish setting up your sign-in</h2>
+      <p className="muted">You signed in with a mobile OTP. Add a passkey for faster, password-free sign-in{state.mobile?'':' and link your mobile number'}.</p>
+      <div className="actions">
+        <button className="primary" onClick={onSecurity}><ShieldCheck size={16}/> Set up in Account security</button>
+        <button className="secondary" onClick={dismiss}>Remind me later</button>
+      </div>
+    </div>
+  </section>;
+}
+
 export function Workspace({session}) {
   const [tab,setTab]=useState('overview');const [selected,setSelected]=useState(null);const [revision,setRevision]=useState(0);
   const refresh=()=>setRevision(v=>v+1);
   const profile=useRows(()=>supabase.from('st_profiles').select('role').eq('id',session.user.id).single(),[session.user.id]);
   const role=profile.data?.role;const [title,description]=roles[role]||['SecureTrust workspace',''];
   const tabs=[['overview','Overview',LayoutGrid],...(role&&role!=='auditor'?[['records','Beneficiary records',UsersRound]]:[]),...(role==='beneficiary'?[['cards','Card status',CreditCard]]:[]),...(role==='admin'?[['admin','Access management',Settings]]:[]),...(['admin','auditor'].includes(role)?[['audit','Audit ledger',ShieldCheck]]:[]),['profile','Profile',User],['support','Support',Headphones],['security','Account security',FileCheck2]];
-  return <main id="main" className="wrap inner-page"><div className="workspace-heading"><p className="section-label"><span/>SECURETRUST WORKSPACE</p><h1>{title}</h1><p className="muted">{description}</p></div>{!role?<Feedback state={profile}/>:<div className="workspace"><nav className="workspace-nav" aria-label="Workspace">{tabs.map(([key,label,Icon])=><button type="button" key={key} className={tab===key?'on':''} aria-current={tab===key?'page':undefined} onClick={()=>{setSelected(null);setTab(key);}}><Icon size={17}/>{label}</button>)}</nav><div className="workspace-content">{tab==='overview'?<section className="panel"><span className="pill">Test environment</span><h2>Welcome to your workspace</h2><p>Signed in as {role==='beneficiary'?'beneficiary (mobile OTP)':session.user.email}</p><div className="actions">{tabs.slice(1,4).map(([key,label])=><button className="secondary" key={key} onClick={()=>setTab(key)}>{label}<ArrowRight size={16}/></button>)}</div></section>:['records','cards'].includes(tab)&&role!=='auditor'?selected?<><Detail id={selected} role={role} back={()=>setSelected(null)} {...{refresh,revision}}/>{role==='admin'&&<p className="muted reference">Record ID: {selected}</p>}</>:<Records role={role} cardOnly={tab==='cards'} onOpen={setSelected} {...{refresh,revision}}/>:tab==='admin'&&role==='admin'?<Admin {...{refresh,revision}}/>:tab==='audit'&&['admin','auditor'].includes(role)?<Audit/>:tab==='profile'?<Profile {...{session}}/>:tab==='support'?<Support {...{refresh,revision}}/>:tab==='security'?<AccountSecurity email={session.user.email} role={role}/>:<p>Select an available workspace section.</p>}</div></div>}</main>;
+  return <main id="main" className="wrap inner-page"><div className="workspace-heading"><p className="section-label"><span/>SECURETRUST WORKSPACE</p><h1>{title}</h1><p className="muted">{description}</p></div>{!role?<Feedback state={profile}/>:<div className="workspace"><nav className="workspace-nav" aria-label="Workspace">{tabs.map(([key,label,Icon])=><button type="button" key={key} className={tab===key?'on':''} aria-current={tab===key?'page':undefined} onClick={()=>{setSelected(null);setTab(key);}}><Icon size={17}/>{label}</button>)}</nav><div className="workspace-content">{role==='beneficiary'&&<OnboardingBanner session={session} onSecurity={()=>{setSelected(null);setTab('security');}}/>}{tab==='overview'?<section className="panel"><span className="pill">Test environment</span><h2>Welcome to your workspace</h2><p>Signed in as {role==='beneficiary'?'beneficiary (mobile OTP)':session.user.email}</p><div className="actions">{tabs.slice(1,4).map(([key,label])=><button className="secondary" key={key} onClick={()=>setTab(key)}>{label}<ArrowRight size={16}/></button>)}</div></section>:['records','cards'].includes(tab)&&role!=='auditor'?selected?<><Detail id={selected} role={role} back={()=>setSelected(null)} {...{refresh,revision}}/>{role==='admin'&&<p className="muted reference">Record ID: {selected}</p>}</>:<Records role={role} cardOnly={tab==='cards'} onOpen={setSelected} {...{refresh,revision}}/>:tab==='admin'&&role==='admin'?<Admin {...{refresh,revision}}/>:tab==='audit'&&['admin','auditor'].includes(role)?<Audit/>:tab==='profile'?<Profile {...{session}}/>:tab==='support'?<Support {...{refresh,revision}}/>:tab==='security'?<AccountSecurity email={session.user.email} role={role}/>:<p>Select an available workspace section.</p>}</div></div>}</main>;
 }
