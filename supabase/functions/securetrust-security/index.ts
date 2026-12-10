@@ -15,6 +15,14 @@ const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replac
 const decode = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const hex = (value: ArrayBuffer) => Array.from(new Uint8Array(value), (v) => v.toString(16).padStart(2, '0')).join('');
 const proof = async (id: string, secret: Uint8Array) => hex(await crypto.subtle.digest('SHA-256', enc.encode(`securetrust-recovery-v1:${id}:${encode(secret)}`)));
+const otpHash = async (mobile: string, code: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(`securetrust-mobile-otp-v1:${mobile}:${code}`)));
+const normalizeMobile = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const digits = value.replace(/[\s()-]/g, '').replace(/^\+/, '');
+  if (/^91\d{10}$/.test(digits)) return digits;
+  if (/^\d{10}$/.test(digits)) return `91${digits}`;
+  return null;
+};
 
 class RequestError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 function bad(message = 'The security proof could not be verified.') { throw new RequestError(400, message); }
@@ -57,6 +65,48 @@ async function eligible(owner: string) {
   if (account.error || factors.error || !user?.email || !user.email_confirmed_at || profile?.role !== 'beneficiary' || factors.data?.factors.some((f) => f.status === 'verified')) bad('This account cannot use alternative sign-in. Sign in with your password instead.');
   return user!;
 }
+async function beneficiaryByMobile(mobile: string) {
+  const profile = checked(await db.from('st_profiles').select('id,role').eq('mobile', mobile).maybeSingle());
+  if (!profile || profile.role !== 'beneficiary') return null;
+  const account = await db.auth.admin.getUserById(profile.id);
+  if (account.error || !account.data.user?.email || !account.data.user.email_confirmed_at) return null;
+  return account.data.user;
+}
+async function ensureBeneficiary(mobile: string) {
+  const existing = await beneficiaryByMobile(mobile);
+  if (existing) return existing;
+  const email = `m${mobile}@securetrust.local`;
+  const created = await db.auth.admin.createUser({ email, email_confirm: true, user_metadata: { mobile } });
+  if (created.error || !created.data.user) throw Error('Unable to create the beneficiary account');
+  const profile = checked(await db.from('st_profiles').select('role').eq('id', created.data.user.id).maybeSingle());
+  if (!profile) {
+    checked(await db.from('st_profiles').insert({ id: created.data.user.id, role: 'beneficiary', mobile }));
+  } else if (profile.role !== 'beneficiary') {
+    bad('This mobile number is linked to a staff account. Use the operator sign-in instead.');
+  } else {
+    checked(await db.from('st_profiles').update({ mobile }).eq('id', created.data.user.id));
+  }
+  return created.data.user;
+}
+async function sendMobileOtp(mobile: string) {
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  checked(await db.from('st_mobile_otps').insert({ mobile, code_hash: await otpHash(mobile, code) }));
+  console.log('[securetrust-security] Mobile OTP issued', { mobile: `+91${mobile.slice(2)}`, code });
+  return { ok: true };
+}
+async function verifyMobileOtp(mobile: string, code: unknown) {
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code)) bad('Enter the 6-digit code sent to your mobile.');
+  const taken = checked(await db.rpc('st_mobile_otp_take', { p_mobile: mobile, p_hash: await otpHash(mobile, code) }));
+  if (typeof taken !== 'string') bad('The code is incorrect, expired, or already used. Request a new code.');
+  return taken;
+}
+async function requireOtpProof(user: User, mobile: unknown, code: unknown) {
+  const normalized = normalizeMobile(mobile);
+  if (!normalized) bad('Enter a valid Indian mobile number.');
+  const profile = checked(await db.from('st_profiles').select('mobile').eq('id', user.id).maybeSingle());
+  if (!profile || profile.mobile !== normalized) bad('Verify the mobile number linked to this account.');
+  await verifyMobileOtp(normalized, code);
+}
 async function issueSession(user: User) {
   // Generate an Auth token for this verified identity without sending mail or exposing the link.
   const email = user.email!;
@@ -79,6 +129,23 @@ async function readBody(req: Request) {
 }
 async function handle(body: Record<string, any>, req: Request) {
   const action = body.action;
+  if (action === 'mobile_otp_send') {
+    await limit('public:mobile_otp_send', 60);
+    const mobile = normalizeMobile(body.mobile);
+    if (!mobile) bad('Enter a valid Indian mobile number.');
+    await limit(`mobile:${mobile}`, 5);
+    return sendMobileOtp(mobile);
+  }
+  if (action === 'mobile_otp_verify') {
+    await limit('public:mobile_otp_verify', 120);
+    const mobile = normalizeMobile(body.mobile);
+    if (!mobile) bad('Enter a valid Indian mobile number.');
+    await limit(`mobile:${mobile}`, 10);
+    await verifyMobileOtp(mobile, body.code);
+    const user = await ensureBeneficiary(mobile);
+    await audit(user.id, 'mobile_otp_signed_in');
+    return issueSession(user);
+  }
   if (action === 'authenticate_options') {
     await limit('public:auth_options', 250);
     const options = await generateAuthenticationOptions({ rpID: rpId, userVerification: 'required', timeout: 90000 });
@@ -143,10 +210,37 @@ async function handle(body: Record<string, any>, req: Request) {
   if (action === 'status') {
     const keys = checked(await db.from('st_passkeys').select('id,label,created_at,used_at').eq('owner_id', user.id).is('revoked_at', null).order('created_at', { ascending: false }));
     const kit = checked(await db.from('st_recovery_kits').select('id,threshold,share_count,attempts,expires_at,revoked_at,consumed_at').eq('owner_id', user.id).maybeSingle());
-    return { keys, kit, synthetic };
+    const profile = checked(await db.from('st_profiles').select('mobile').eq('id', user.id).maybeSingle());
+    return { keys, kit, synthetic, mobile: profile?.mobile ?? null };
+  }
+  if (action === 'mobile_bind_send') {
+    const mobile = normalizeMobile(body.mobile);
+    if (!mobile) bad('Enter a valid Indian mobile number.');
+    await limit(`mobile:${mobile}`, 5);
+    return sendMobileOtp(mobile);
+  }
+  if (action === 'mobile_bind') {
+    const mobile = normalizeMobile(body.mobile);
+    if (!mobile) bad('Enter a valid Indian mobile number.');
+    await limit(`mobile:${mobile}`, 10);
+    await verifyMobileOtp(mobile, body.code);
+    const owner = checked(await db.from('st_profiles').select('id').eq('mobile', mobile).maybeSingle());
+    if (owner && owner.id !== user.id) bad('This mobile number is already linked to another account.');
+    checked(await db.from('st_profiles').update({ mobile }).eq('id', user.id));
+    await audit(user.id, 'mobile_linked');
+    return { ok: true, mobile };
+  }
+  if (action === 'mobile_unbind') {
+    await requireOtpProof(user, body.mobile, body.code);
+    checked(await db.from('st_profiles').update({ mobile: null }).eq('id', user.id));
+    await audit(user.id, 'mobile_unlinked');
+    return { ok: true };
   }
   if (action === 'register_options' || action === 'recovery_create') await eligible(user.id);
-  if (['register_options','recovery_create','recovery_revoke','passkey_revoke'].includes(action)) await requirePassword(user, body.password);
+  if (['register_options','recovery_create','recovery_revoke','passkey_revoke'].includes(action)) {
+    if (typeof body.password === 'string' && body.password) await requirePassword(user, body.password);
+    else await requireOtpProof(user, body.mobile, body.code);
+  }
   switch (action) {
     case 'register_options': {
       const keys = checked(await db.from('st_passkeys').select('id').eq('owner_id', user.id).is('revoked_at', null).limit(10));
