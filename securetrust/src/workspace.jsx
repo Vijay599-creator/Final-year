@@ -6,7 +6,7 @@ import { AccountSecurity } from './account-security';
 import { authError } from './session';
 import {
   staffRoles, useRows, Feedback, useActions, ActionsError,
-  MemberEkyc, CardDownload, OperatorEkyc, RoleSwitch,
+  MemberEkyc, CardDownload, OperatorEkyc, OperatorEkycTab, RoleSwitch,
   ReviewWorklist, CaseReview, CardStatusLookup, CardActions,
   AgencyWorkspace, CardDelivery, FamilyAddition, IdentityLink,
   HospitalSearch, Referrals, ReferralInbox, SecurityAlerts, VerifyCardQr,
@@ -124,7 +124,7 @@ function Detail({ id, role, profile, back, refresh, revision }) {
   }
   if (view === 'ekyc' && b) {
     const member = b.st_members.find(m => m.id === viewMemberId);
-    if (member) return <MemberEkyc beneficiary={b} member={member} role={role} back={() => setView(null)} refresh={refresh} />;
+    if (member) return <MemberEkyc beneficiary={b} member={member} role={role} card={card} ownerMobile={ownerProfile.data?.mobile || null} back={() => setView(null)} refresh={refresh} />;
   }
   if (view === 'delivery' && b && card) {
     return <CardDelivery beneficiary={b} card={card} role={role} back={() => setView(null)} refresh={refresh} />;
@@ -449,7 +449,7 @@ export function Workspace({ session }) {
                 </>
               ) : <Records role={role} cardOnly={tab === 'cards'} onOpen={setSelected} {...{ refresh, revision }} />
             ) : tab === 'op-ekyc' && isOperator ? (
-              <OperatorEkyc profile={profile.data} refresh={refresh} />
+              <OperatorEkycTab profile={profile.data} refresh={refresh} />
             ) : tab === 'review' && ['isa', 'sha'].includes(role) ? (
               selectedRequest ? <CaseReview requestId={selectedRequest} role={role} back={() => setSelectedRequest(null)} refresh={refresh} /> : <ReviewWorklist role={role} onOpen={setSelectedRequest} refresh={refresh} />
             ) : tab === 'card-status' && ['isa', 'sha'].includes(role) ? (

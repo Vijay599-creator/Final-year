@@ -4,3 +4,10 @@
 @media(max-width:490px){.bis-services{grid-template-columns:1fr}.bis-header-controls{gap:4px}.bis-header-controls button{font-size:.75rem;padding:4px}.bis-header-controls svg{display:none}.bis-banner-copy{padding:20px}.bis-login-body{padding-inline:16px}}
 .otp-boxes{border:0;padding:0;margin:0}.otp-boxes legend{font-weight:700;color:#253c54;margin-bottom:6px}.otp-row{display:flex;gap:8px}.otp-row input{width:44px;height:52px;text-align:center;font-size:1.25rem;font-weight:700;border:1px solid #cdd5df;border-radius:6px;color:#1c2c42}.otp-row input:focus{outline:2px solid #21578e;outline-offset:1px;border-color:#21578e}.otp-row input:disabled{opacity:.55}
 .captcha-field{margin:0}.captcha-row{display:flex;align-items:center;gap:8px;margin-top:6px}.captcha-row input{flex:1;min-width:0}.captcha-value{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1.15rem;letter-spacing:.18em;color:#153f69;background:#eaf1fa;border:1px dashed #9db8d4;border-radius:4px;padding:8px 12px;user-select:none}.captcha-refresh{padding:8px 10px}.step-label{font-weight:700;color:#153f69;margin:0}.bis-csc .stack{gap:12px}
+.bis-demo-card{margin:0 34px 34px auto;max-width:280px;background:rgba(255,255,255,.96);color:#153f69;border-radius:8px;padding:16px 18px;display:flex;flex-direction:column;gap:4px;box-shadow:0 10px 24px rgba(9,37,64,.35)}
+.bis-demo-card small{font-size:.72rem;letter-spacing:.08em;font-weight:700;color:#5b7a99;text-transform:uppercase}
+.bis-demo-card strong{font-size:1.05rem;color:#153f69}
+.bis-demo-card span{font-size:.82rem;color:#4a5d72}
+.bis-demo-card a{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-weight:700;color:#174d83;text-decoration:none}
+.bis-demo-card a:hover{text-decoration:underline}
+@media(max-width:850px){.bis-demo-card{display:none}}

@@ -90,7 +90,7 @@ function computeScore(source, verified) {
 
 const ekycMethods = { OTP: 'Identity OTP', FINGERPRINT: 'Fingerprint simulation', IRIS: 'Iris simulation', FACE: 'Face simulation' };
 
-export function MemberEkyc({ beneficiary, member, role, back, refresh }) {
+export function MemberEkyc({ beneficiary, member, role, card, ownerMobile, back, refresh }) {
   const [method, setMethod] = useState('OTP');
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState('');
@@ -207,6 +207,12 @@ export function MemberEkyc({ beneficiary, member, role, back, refresh }) {
           </>
         ) : (
           <p className="muted">This member already has an e-KYC request in progress. Track it in the review worklist.</p>
+        )}
+        {card && member.ekyc_status === 'verified' && (
+          <div>
+            <h3>Card</h3>
+            <CardDownload beneficiary={{ ...beneficiary, owner_mobile: ownerMobile || null }} card={card} role={role} refresh={refresh} />
+          </div>
         )}
       </section>
     </div>
@@ -509,6 +515,15 @@ export function OperatorEkyc({ profile, refresh }) {
   );
 }
 
+export function OperatorEkycTab({ profile, refresh }) {
+  return (
+    <div>
+      <OperatorEkyc profile={profile} refresh={refresh} />
+      <SecurityAlerts />
+    </div>
+  );
+}
+
 export function RoleSwitch({ profile, refresh }) {
   const dialog = useRef(null);
   const [selected, setSelected] = useState('');
@@ -613,10 +628,11 @@ const caseEventLabels = {
   decision: 'Review decision recorded',
 };
 
-export function CaseAudit({ requestId }) {
+export function CaseAudit({ requestId, revision = 0 }) {
   const [audit, setAudit] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(() => { setAudit(null); setError(''); }, [requestId, revision]);
   async function check() {
     setBusy(true); setError('');
     try {
@@ -655,8 +671,9 @@ export function CaseReview({ requestId, role, back, refresh }) {
   const [decision, setDecision] = useState('');
   const [remarks, setRemarks] = useState('');
   const [notice, setNotice] = useState('');
-  const data = useRows(() => supabase.from('st_requests').select('*, st_beneficiaries(*), st_members(*)').eq('id', requestId).single(), [requestId]);
-  const history = useRows(() => supabase.rpc('st_case_history', { p_request: requestId }), [requestId]);
+  const [revision, setRevision] = useState(0);
+  const data = useRows(() => supabase.from('st_requests').select('*, st_beneficiaries(*), st_members(*)').eq('id', requestId).single(), [requestId, revision]);
+  const history = useRows(() => supabase.rpc('st_case_history', { p_request: requestId }), [requestId, revision]);
   const { act, pending, error } = useActions(refresh);
   const r = data.data;
   const events = history.data?.events || [];
@@ -664,7 +681,7 @@ export function CaseReview({ requestId, role, back, refresh }) {
     event.preventDefault();
     if (!r) return;
     const id = await act('review_decision', r.beneficiary_id, JSON.stringify({ request_id: r.id, decision, remarks: remarks.trim() }));
-    if (id) { setNotice('Review decision saved.'); setDecision(''); setRemarks(''); setCompared(false); setCheckedVerification(false); }
+    if (id) { setNotice('Review decision saved.'); setDecision(''); setRemarks(''); setCompared(false); setCheckedVerification(false); setRevision(v => v + 1); }
   }
   const available = [];
   if (r) {
@@ -747,7 +764,7 @@ export function CaseReview({ requestId, role, back, refresh }) {
               </ol>
             )}
           </section>
-          <CaseAudit requestId={r.id} />
+          <CaseAudit requestId={r.id} revision={revision} />
         </section>
       )}
     </div>
@@ -765,7 +782,7 @@ export function CardStatusLookup({ role, onOpen }) {
     event.preventDefault();
     setBusy(true); setError(''); setResult(null);
     try {
-      let q = supabase.from('st_requests').select('*, st_beneficiaries(full_name,reference,district,state,scheme), st_members(full_name)').order('submitted_at', { ascending: false }).limit(20);
+      let q = supabase.from('st_requests').select('*, st_beneficiaries(full_name,reference,district,state,scheme, st_cards(id,status,fulfillment_status)), st_members(full_name)').order('submitted_at', { ascending: false }).limit(20);
       if (scheme) q = q.eq('st_beneficiaries.scheme', scheme);
       if (by === 'reference') q = q.ilike('id::text', `${query.trim()}%`);
       const { data, error: e } = await q;
@@ -781,11 +798,11 @@ export function CardStatusLookup({ role, onOpen }) {
         const ids = new Set((members || []).map(m => m.id));
         rows = rows.filter(r => ids.has(r.member_id) || (r.identity_ref || '').toLowerCase().startsWith(query.trim().toLowerCase()));
       }
-      const enriched = [];
-      for (const r of rows) {
-        const { data: card } = await supabase.from('st_cards').select('id,status,fulfillment_status').eq('beneficiary_id', r.beneficiary_id).maybeSingle();
-        enriched.push({ ...r, card });
-      }
+      const enriched = rows.map(r => {
+        const cards = r.st_beneficiaries?.st_cards;
+        const card = Array.isArray(cards) ? cards[0] || null : cards || null;
+        return { ...r, card };
+      });
       setResult(enriched);
     } catch (e) { setError(e.message || 'Unable to look up card status.'); }
     finally { setBusy(false); }
@@ -942,6 +959,7 @@ export function AgencyWorkspace({ refresh, onDeliver }) {
   const [filters, setFilters] = useState({ district: '', familyRef: '' });
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
   const { act, pending } = useActions(refresh);
   const data = useRows(async () => {
     let q = supabase.from('st_cards').select('*, st_beneficiaries(full_name,reference,district,state)').eq('status', 'active').order('issued_at', { ascending: false }).limit(200);
@@ -955,7 +973,7 @@ export function AgencyWorkspace({ refresh, onDeliver }) {
       rows = rows.filter(c => ids.has(c.beneficiary_id));
     }
     return { data: rows, error: null };
-  }, [filters]);
+  }, [filters, revision]);
   const rows = (data.data || []).filter(c => c.fulfillment_status === stage);
   const selectable = stage === 'ready' || stage === 'printed';
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', dateStyle: 'short' }).format(new Date());
@@ -1016,7 +1034,7 @@ export function AgencyWorkspace({ refresh, onDeliver }) {
                 const id = await act('card_print_batch', card.beneficiary_id, { batch_ref: ref });
                 if (id) done++;
               }
-              if (done) { setNotice(`Print batch created. ${ref}`); setSelected([]); }
+              if (done) { setNotice(`Print batch created. ${ref}`); setSelected([]); setRevision(v => v + 1); }
             }}>Create print batch</button>
           </div>
         )}
@@ -1030,7 +1048,7 @@ export function AgencyWorkspace({ refresh, onDeliver }) {
               const id = await act('card_handover', card.beneficiary_id, { batch_ref: ref, agent_name: f.get('agentName'), agent_contact: f.get('agentContact'), handed_over_on: f.get('handedOverOn') });
               if (id) done++;
             }
-            if (done) { setNotice(`Handover recorded. ${ref}`); setSelected([]); }
+            if (done) { setNotice(`Handover recorded. ${ref}`); setSelected([]); setRevision(v => v + 1); }
           }}>
             <label>Delivery agent name<input name="agentName" required maxLength={80} placeholder="e.g. Ramesh Kumar" /></label>
             <label>Agent contact<input name="agentContact" required maxLength={40} placeholder="e.g. +91 98XXX XXXXX" /></label>
@@ -1061,7 +1079,7 @@ export function AgencyWorkspace({ refresh, onDeliver }) {
                     const id = await act('card_printed', card.beneficiary_id, { printed_on: printedOn });
                     if (id) done++;
                   }
-                  if (done) setNotice('Print date recorded.');
+                  if (done) { setNotice('Print date recorded.'); setRevision(v => v + 1); }
                 }}>
                   <label>Print date<input type="date" name="printedOn" defaultValue={today} max={today} required /></label>
                   <button className="secondary" disabled={pending}>Mark printed</button>
@@ -1191,6 +1209,8 @@ export function FamilyAddition({ beneficiary, role, back, refresh }) {
   const [confirmSample, setConfirmSample] = useState(false);
   const [verified, setVerified] = useState(false);
   const [verifyError, setVerifyError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const submitted = useRows(() => supabase.from('st_requests').select('*').eq('beneficiary_id', beneficiary.id).eq('kind', 'family_addition').order('submitted_at', { ascending: false }).limit(10), [beneficiary.id, revision]);
   const { act, pending, error } = useActions(refresh);
   function clearVerification() {
     setProof(null); setVerified(false); setIdentityCode(''); setOperatorCode(''); setConfirmSample(false); setVerifyError(''); setConsent(false); setFile(null);
@@ -1220,7 +1240,7 @@ export function FamilyAddition({ beneficiary, role, back, refresh }) {
       digest = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
     }
     const id = await act('member_add_request', beneficiary.id, JSON.stringify({ identity_ref: identityRef, birth_date: birthDate, relationship, document_type: documentType, document_reference: documentReference, document_digest: digest || null }));
-    if (id) { setNotice('Family addition submitted for ISA review.'); setIdentityRef(''); setBirthDate(''); clearVerification(); }
+    if (id) { setNotice('Family addition submitted for ISA review.'); setIdentityRef(''); setBirthDate(''); clearVerification(); setRevision(v => v + 1); }
   }
   return (
     <div>
@@ -1278,6 +1298,21 @@ export function FamilyAddition({ beneficiary, role, back, refresh }) {
         )}
         <ActionsError error={error} />
         {notice && <p role="status" className="verified field-note">{notice}</p>}
+        <section aria-label="Submitted family addition requests">
+          <h3>Submitted requests</h3>
+          <Feedback state={submitted} />
+          {submitted.data?.length === 0 && !submitted.loading && <p className="muted">No family addition requests submitted yet.</p>}
+          {submitted.data?.map(r => (
+            <div className="record" key={r.id}>
+              <div>
+                <strong>{r.identity_ref || 'Family addition'}</strong>
+                <small>{r.id} · {fmtDate(r.submitted_at)}</small>
+                {r.document_reference && <small>Document {r.document_reference}</small>}
+              </div>
+              <span className="pill">{requestStatusLabel[r.status] || r.status}</span>
+            </div>
+          ))}
+        </section>
       </section>
     </div>
   );
@@ -1294,6 +1329,8 @@ export function IdentityLink({ beneficiary, member, back, refresh }) {
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const submitted = useRows(() => supabase.from('st_requests').select('*').eq('member_id', member.id).eq('kind', 'identity_link').order('submitted_at', { ascending: false }).limit(10), [member.id, revision]);
   const { act, pending } = useActions(refresh);
   function start() {
     setError(''); setVerified(false); setIdentityCode(''); setOperatorCode(''); setConfirmSample(false);
@@ -1314,7 +1351,7 @@ export function IdentityLink({ beneficiary, member, back, refresh }) {
     setNotice(''); setError('');
     const score = computeScore(member, { ...member, identity_ref: identityRef });
     const id = await act('identity_link', beneficiary.id, JSON.stringify({ member_id: member.id, identity_ref: identityRef, score }));
-    if (id) setNotice('Identity link submitted for ISA review.');
+    if (id) { setNotice('Identity link submitted for ISA review.'); setRevision(v => v + 1); }
   }
   const proofReady = /^\d{6}$/.test(operatorCode) && (method === 'OTP' ? /^\d{6}$/.test(identityCode) : confirmSample);
   return (
@@ -1362,6 +1399,20 @@ export function IdentityLink({ beneficiary, member, back, refresh }) {
         )}
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p role="status" className="verified field-note">{notice}</p>}
+        <section aria-label="Submitted identity link requests">
+          <h3>Submitted requests</h3>
+          <Feedback state={submitted} />
+          {submitted.data?.length === 0 && !submitted.loading && <p className="muted">No identity link requests submitted yet.</p>}
+          {submitted.data?.map(r => (
+            <div className="record" key={r.id}>
+              <div>
+                <strong>{r.identity_ref || 'Identity link'}</strong>
+                <small>{r.id} · {fmtDate(r.submitted_at)}</small>
+              </div>
+              <span className="pill">{requestStatusLabel[r.status] || r.status}</span>
+            </div>
+          ))}
+        </section>
       </section>
     </div>
   );

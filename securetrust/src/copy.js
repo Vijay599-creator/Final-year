@@ -6,6 +6,7 @@ export const copy = {
     features:[['Find a beneficiary','Search your permitted beneficiary records and review family information.','Search records'],['Check card status','Track e-KYC progress, download your card with a mobile OTP, or share a preview link.','Check status'],['Verify a QR code','Validate a SecureTrust test card without exposing personal information.','Verify a card'],['Demo card status','Track a demo card through ISA review, SHA approval, printing, and delivery.','Check demo status']],
     captchaLabel:'Enter the CAPTCHA digits', captchaRefresh:'Refresh CAPTCHA',
     cscSignIn:'CSC sign-in', cscHint:'Common Service Centre operators sign in in two steps: your CSC password, then a one-time code sent to your registered mobile.', cscUsername:'CSC username (email)', cscVerifyAccount:'Verify account', cscStep1:'Step 1 of 2 · CSC password', cscStep2:'Step 2 of 2 · BIS verification code', cscPassword:'CSC password', cscContinue:'Continue to BIS verification', cscVerifyOtp:'Verify and sign in', cscBack:'Back to start', cscOtpSentTo:'Code sent to {mobile}.',
+    demoCardTitle:'Demo card', demoCardNote:'Synthetic preview — not proof of coverage.', demoCardCta:'Check demo card status', demoCardName:'Demo beneficiary', demoCardScheme:'PM-JAY · Test card',
   },
   hi: {
     nav:['होम','कैसे काम करता है','QR सत्यापित करें','सहायता'], lang:'English', utility:'स्वतंत्र परीक्षण पोर्टल', notice:'परीक्षण वातावरण — कोई आधिकारिक रिकॉर्ड या सरकारी पहचान सत्यापन नहीं।',
@@ -14,6 +15,7 @@ export const copy = {
     features:[['लाभार्थी खोजें','अनुमत रिकॉर्ड और परिवार की जानकारी देखें।','रिकॉर्ड खोजें'],['कार्ड की स्थिति देखें','e-KYC प्रगति देखें, मोबाइल OTP से कार्ड डाउनलोड करें, या पूर्वावलोकन लिंक साझा करें।','स्थिति देखें'],['QR कोड सत्यापित करें','व्यक्तिगत जानकारी दिखाए बिना परीक्षण कार्ड जाँचें।','कार्ड जाँचें'],['डेमो कार्ड स्थिति','ISA समीक्षा, SHA अनुमोदन, छपाई और वितरण तक डेमो कार्ड की स्थिति देखें।','डेमो स्थिति देखें']],
     captchaLabel:'CAPTCHA अंक दर्ज करें', captchaRefresh:'CAPTCHA ताज़ा करें',
     cscSignIn:'CSC साइन-इन', cscHint:'सामान्य सेवा केंद्र ऑपरेटर दो चरणों में साइन इन करते हैं: CSC पासवर्ड, फिर पंजीकृत मोबाइल पर भेजा गया एक बार का कोड।', cscUsername:'CSC उपयोगकर्ता नाम (ईमेल)', cscVerifyAccount:'खाता सत्यापित करें', cscStep1:'चरण 1 / 2 · CSC पासवर्ड', cscStep2:'चरण 2 / 2 · BIS सत्यापन कोड', cscPassword:'CSC पासवर्ड', cscContinue:'BIS सत्यापन पर जाएँ', cscVerifyOtp:'सत्यापित करें और साइन इन करें', cscBack:'शुरुआत पर वापस', cscOtpSentTo:'{mobile} पर कोड भेजा गया।',
+    demoCardTitle:'डेमो कार्ड', demoCardNote:'सिंथेटिक पूर्वावलोकन — कवरेज का प्रमाण नहीं।', demoCardCta:'डेमो कार्ड स्थिति देखें', demoCardName:'डेमो लाभार्थी', demoCardScheme:'PM-JAY · परीक्षण कार्ड',
   },
 };
 
