@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, CreditCard, FileCheck2, Headphones, Hospital, LayoutGrid, Printer, QrCode, Search, Settings, ShieldCheck, User, UsersRound } from 'lucide-react';
 import { supabase } from './integrations/supabase/client';
 import { roles, status } from './copy';
+import { useCopy } from './lang';
 import { AccountSecurity } from './account-security';
 import { authError } from './session';
 import {
@@ -16,6 +17,7 @@ import {
 const date = (value) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value));
 
 function Records({ role, onOpen, revision, refresh, cardOnly }) {
+  const c = useCopy();
   const [criterion, setCriterion] = useState('FAMILY_ID');
   const [input, setInput] = useState('');
   const [region, setRegion] = useState('');
@@ -42,20 +44,20 @@ function Records({ role, onOpen, revision, refresh, cardOnly }) {
     return q;
   }, [revision, filters, page]);
   const { act, pending, error } = useActions(refresh);
-  const criteria = [['FAMILY_ID', 'Family ID'], ['IDENTITY', 'Synthetic identity'], ['NAME', 'Name'], ['STATE_ID', 'State ID'], ['RURAL', 'Rural locality'], ['URBAN', 'Urban locality']];
+  const criteria = [['FAMILY_ID', c.searchFamilyId], ['IDENTITY', c.searchIdentity], ['NAME', c.searchName], ['STATE_ID', c.searchStateId], ['RURAL', c.searchRural], ['URBAN', c.searchUrban]];
   return (
     <section className="panel">
-      <h2>{cardOnly ? 'Card status' : 'Beneficiary search'}</h2>
-      <p className="muted">{cardOnly ? 'Select your synthetic record to see verification and card status.' : 'Search by scheme, state, district and criterion. Only authorized synthetic records are shown.'}</p>
+      <h2>{cardOnly ? c.wsCards : c.searchTitle}</h2>
+      <p className="muted">{cardOnly ? c.searchCardNote : c.searchNote}</p>
       {!cardOnly && (
         <form className="filters bis-filters" onSubmit={e => { e.preventDefault(); setPage(0); setFilters({ criterion, needle: input.trim().replace(/[%_\\]/g, ''), state: region, district: district.trim() }); }}>
-          <label>Scheme<select defaultValue="PMJAY"><option>PMJAY</option></select></label>
-          <label>State<select value={region} onChange={e => setRegion(e.target.value)}><option value="">All states</option><option>Maharashtra</option></select></label>
-          <label>Sub-scheme<select defaultValue="PMJAY CHIRAYU EXT (NHM)"><option>PMJAY CHIRAYU EXT (NHM)</option><option>PMJAY</option></select></label>
-          <label>District<input value={district} onChange={e => setDistrict(e.target.value)} maxLength={48} placeholder="Pune" /></label>
-          <label>Search by<select value={criterion} onChange={e => { setCriterion(e.target.value); setInput(''); }}>{criteria.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-          <label>Search value<input value={input} onChange={e => setInput(e.target.value)} maxLength={50} placeholder={criterion === 'FAMILY_ID' ? 'ST-…' : 'Enter a sample value'} disabled={criterion === 'RURAL' || criterion === 'URBAN'} /></label>
-          <button className="primary"><Search size={17} /> Search</button>
+          <label>{c.searchScheme}<select defaultValue="PMJAY"><option>PMJAY</option></select></label>
+          <label>{c.searchState}<select value={region} onChange={e => setRegion(e.target.value)}><option value="">{c.searchAllStates}</option><option>Maharashtra</option></select></label>
+          <label>{c.searchSubScheme}<select defaultValue="PMJAY CHIRAYU EXT (NHM)"><option>PMJAY CHIRAYU EXT (NHM)</option><option>PMJAY</option></select></label>
+          <label>{c.searchDistrict}<input value={district} onChange={e => setDistrict(e.target.value)} maxLength={48} placeholder="Pune" /></label>
+          <label>{c.searchBy}<select value={criterion} onChange={e => { setCriterion(e.target.value); setInput(''); }}>{criteria.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label>{c.searchValue}<input value={input} onChange={e => setInput(e.target.value)} maxLength={50} placeholder={criterion === 'FAMILY_ID' ? 'ST-…' : c.searchPlaceholder} disabled={criterion === 'RURAL' || criterion === 'URBAN'} /></label>
+          <button className="primary"><Search size={17} /> {c.searchButton}</button>
         </form>
       )}
       <Feedback state={records} />
@@ -63,9 +65,9 @@ function Records({ role, onOpen, revision, refresh, cardOnly }) {
       {records.data?.length === 0 && (
         <div className="empty">
           <UsersRound size={27} />
-          <h3>No matching records</h3>
-          <p>{role === 'beneficiary' && !filters.needle && !filters.state ? 'Create a synthetic household to try the beneficiary workflow.' : 'Try another search or ask your administrator to review your assignments.'}</p>
-          {role === 'beneficiary' && !filters.needle && !filters.state && <button className="primary" disabled={pending} onClick={async () => { const id = await act('sample'); if (id) onOpen(id); }}>Create test household</button>}
+          <h3>{c.searchEmpty}</h3>
+          <p>{role === 'beneficiary' && !filters.needle && !filters.state ? c.searchEmptyBeneficiary : c.searchEmptyOther}</p>
+          {role === 'beneficiary' && !filters.needle && !filters.state && <button className="primary" disabled={pending} onClick={async () => { const id = await act('sample'); if (id) onOpen(id); }}>{c.searchCreateHousehold}</button>}
         </div>
       )}
       {records.data?.map(b => (
@@ -74,14 +76,14 @@ function Records({ role, onOpen, revision, refresh, cardOnly }) {
             <strong>{b.full_name}</strong>
             <small>{b.district}, {b.state} · {b.reference}</small>
           </div>
-          <span className="pill">{b.st_cards?.status === 'deactivated' || b.st_cards?.revoked_at ? 'Card deactivated' : b.st_cards?.id ? `Test card · ${fulfillmentLabel[b.st_cards.fulfillment_status] || 'issued'}` : status[b.st_cases?.status] || 'Not submitted'}</span>
-          <button className="secondary" aria-label={`View ${b.full_name}`} onClick={() => onOpen(b.id)}>View <ArrowRight size={16} /></button>
+          <span className="pill">{b.st_cards?.status === 'deactivated' || b.st_cards?.revoked_at ? c.searchCardDeactivated : b.st_cards?.id ? `${c.searchTestCard} · ${fulfillmentLabel[b.st_cards.fulfillment_status] || c.searchIssued}` : status[b.st_cases?.status] || c.searchNotSubmitted}</span>
+          <button className="secondary" aria-label={`${c.searchView} ${b.full_name}`} onClick={() => onOpen(b.id)}>{c.searchView} <ArrowRight size={16} /></button>
         </div>
       ))}
       {(page > 0 || records.data?.length === 20) && (
         <div className="actions">
-          <button className="secondary" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button>
-          <button className="secondary" disabled={records.data?.length !== 20} onClick={() => setPage(page + 1)}>Next</button>
+          <button className="secondary" disabled={!page} onClick={() => setPage(page - 1)}>{c.searchPrevious}</button>
+          <button className="secondary" disabled={records.data?.length !== 20} onClick={() => setPage(page + 1)}>{c.searchNext}</button>
         </div>
       )}
     </section>
@@ -89,6 +91,7 @@ function Records({ role, onOpen, revision, refresh, cardOnly }) {
 }
 
 function Detail({ id, role, profile, back, refresh, revision }) {
+  const c = useCopy();
   const data = useRows(() => supabase.from('st_beneficiaries').select('id,reference,full_name,state,district,scheme,sub_scheme,locality_type,locality,state_id,owner_id,st_members(id,full_name,relationship,gender,birth_year,identity_ref,ekyc_status,verified_at),st_cases(status,updated_at),st_cards(*)').eq('id', id).single(), [id, revision]);
   const ownerProfile = useRows(() => data.data ? supabase.from('st_profiles').select('mobile').eq('id', data.data.owner_id).maybeSingle() : Promise.resolve({ data: null, error: null }), [data.data?.owner_id]);
   const requests = useRows(() => supabase.from('st_requests').select('*').eq('beneficiary_id', id).order('submitted_at', { ascending: false }).limit(20), [id, revision]);
@@ -119,7 +122,7 @@ function Detail({ id, role, profile, back, refresh, revision }) {
     setEditId(null); setEditName(''); setEditRel('');
   }
   async function removeMember(member) {
-    if (!confirm('Remove this family member?')) return;
+    if (!confirm(c.detailRemoveConfirm)) return;
     await act('member_remove', id, JSON.stringify({ id: member.id }));
   }
   if (view === 'ekyc' && b) {
@@ -138,17 +141,17 @@ function Detail({ id, role, profile, back, refresh, revision }) {
   }
   return (
     <>
-      <button className="text-button" onClick={back}><ArrowLeft size={16} /> Back to results</button>
+      <button className="text-button" onClick={back}><ArrowLeft size={16} /> {c.detailBack}</button>
       <Feedback state={data} />
       {b && (
         <div className="detail-grid">
           <section className="panel">
-            <span className="pill">Synthetic household</span>
+            <span className="pill">{c.detailHousehold}</span>
             <h2>{b.full_name}</h2>
             <p>{b.district}, {b.state}</p>
             <p className="reference">{b.reference}</p>
-            <p className="muted">{b.scheme} · {b.sub_scheme} · {b.locality_type}{b.locality ? ` · ${b.locality}` : ''}{b.state_id ? ` · State ID ${b.state_id}` : ''}</p>
-            <h3>Family members</h3>
+            <p className="muted">{b.scheme} · {b.sub_scheme} · {b.locality_type}{b.locality ? ` · ${b.locality}` : ''}{b.state_id ? ` · ${c.detailStateId.replace('{id}', b.state_id)}` : ''}</p>
+            <h3>{c.detailFamily}</h3>
             {b.st_members.map(member => (
               <div className="record" key={member.id}>
                 <div>
@@ -156,8 +159,8 @@ function Detail({ id, role, profile, back, refresh, revision }) {
                     <>
                       <input value={editName} onChange={e => setEditName(e.target.value)} maxLength={100} />
                       <input value={editRel} onChange={e => setEditRel(e.target.value)} maxLength={50} />
-                      <button className="secondary" onClick={() => saveMember(member)}>Save</button>
-                      <button className="secondary" onClick={() => setEditId(null)}>Cancel</button>
+                      <button className="secondary" onClick={() => saveMember(member)}>{c.detailSave}</button>
+                      <button className="secondary" onClick={() => setEditId(null)}>{c.detailCancel}</button>
                     </>
                   ) : (
                     <>
@@ -166,52 +169,52 @@ function Detail({ id, role, profile, back, refresh, revision }) {
                       <small>{ekycStatusLabel[member.ekyc_status] || member.ekyc_status}{member.identity_ref ? ` · ${member.identity_ref}` : ''}</small>
                       {canManage && (
                         <>
-                          <button className="secondary" onClick={() => { setEditId(member.id); setEditName(member.full_name); setEditRel(member.relationship); }}>Edit</button>
-                          <button className="secondary" onClick={() => removeMember(member)}>Remove</button>
+                          <button className="secondary" onClick={() => { setEditId(member.id); setEditName(member.full_name); setEditRel(member.relationship); }}>{c.detailEdit}</button>
+                          <button className="secondary" onClick={() => removeMember(member)}>{c.detailRemove}</button>
                         </>
                       )}
                       <span className="actions">
-                        <button className="secondary" onClick={() => { setViewMemberId(member.id); setView('ekyc'); }}>{member.ekyc_status === 'identified' ? 'Start e-KYC' : 'View e-KYC'}</button>
-                        {isOperator && card && <button className="secondary" onClick={() => { setViewMemberId(member.id); setView('link'); }}>{member.identity_ref ? 'View identity link' : 'Link demo identity'}</button>}
+                        <button className="secondary" onClick={() => { setViewMemberId(member.id); setView('ekyc'); }}>{member.ekyc_status === 'identified' ? c.detailStartEkyc : c.detailViewEkyc}</button>
+                        {isOperator && card && <button className="secondary" onClick={() => { setViewMemberId(member.id); setView('link'); }}>{member.identity_ref ? c.detailViewIdentity : c.detailLinkIdentity}</button>}
                       </span>
                     </>
                   )}
                 </div>
               </div>
             ))}
-            {isOperator && card && <button className="secondary" onClick={() => setView('addition')}>Add family member</button>}
+            {isOperator && card && <button className="secondary" onClick={() => setView('addition')}>{c.detailAddMember}</button>}
           </section>
           {canManage && (
             <section className="panel">
-              <h3>Add family member</h3>
+              <h3>{c.detailAddMember}</h3>
               <form className="stack" onSubmit={e => { e.preventDefault(); void addMember(); }}>
-                <label>Name<input value={newName} onChange={e => setNewName(e.target.value)} maxLength={100} required /></label>
-                <label>Relationship<input value={newRel} onChange={e => setNewRel(e.target.value)} maxLength={50} required /></label>
-                <label>Gender<select value={newGender} onChange={e => setNewGender(e.target.value)}><option value="">Not specified</option><option>Female</option><option>Male</option><option>Other</option></select></label>
-                <label>Birth year<input value={newBirthYear} onChange={e => setNewBirthYear(e.target.value.replace(/\D/g, ''))} maxLength={4} inputMode="numeric" placeholder="1990" /></label>
-                <button className="primary" disabled={pending}>Add member</button>
+                <label>{c.fieldName}<input value={newName} onChange={e => setNewName(e.target.value)} maxLength={100} required /></label>
+                <label>{c.detailRelationship}<input value={newRel} onChange={e => setNewRel(e.target.value)} maxLength={50} required /></label>
+                <label>{c.detailGender}<select value={newGender} onChange={e => setNewGender(e.target.value)}><option value="">{c.detailNotSpecified}</option><option>{c.detailFemale}</option><option>{c.detailMale}</option><option>{c.detailOther}</option></select></label>
+                <label>{c.detailBirthYear}<input value={newBirthYear} onChange={e => setNewBirthYear(e.target.value.replace(/\D/g, ''))} maxLength={4} inputMode="numeric" placeholder="1990" /></label>
+                <button className="primary" disabled={pending}>{c.detailAdd}</button>
               </form>
             </section>
           )}
           <section className="panel">
-            <h2>Verification & card</h2>
-            <p className="muted">Test review only. No identity, eligibility or e-KYC provider is connected.</p>
-            <p className="pill">{status[step] || 'Not submitted'}</p>
-            {step && <p>Updated {date(b.st_cases.updated_at)}</p>}
+            <h2>{c.detailVerificationCard}</h2>
+            <p className="muted">{c.detailTestNote}</p>
+            <p className="pill">{status[step] || c.searchNotSubmitted}</p>
+            {step && <p>{c.detailUpdated.replace('{date}', date(b.st_cases.updated_at))}</p>}
             <ActionsError error={error} />
             <div className="actions">
-              {(role === 'beneficiary' || isOperator) && (!step || step === 'rejected') && <button disabled={pending} className="primary" onClick={() => act('submit', id)}>Submit test verification</button>}
-              {role === 'beneficiary' && step === 'approved' && !card && <button className="primary" disabled={pending} onClick={() => act('issue', id)}>Issue test card</button>}
-              {role === 'admin' && card && !card.revoked_at && <button className="secondary" disabled={pending} onClick={() => { if (confirm('Revoke this test card?')) act('revoke', id); }}>Revoke card</button>}
-              {isOperator && card && <button className="secondary" disabled={pending} onClick={() => setView('delivery')}>Card delivery</button>}
+              {(role === 'beneficiary' || isOperator) && (!step || step === 'rejected') && <button disabled={pending} className="primary" onClick={() => act('submit', id)}>{c.detailSubmitTest}</button>}
+              {role === 'beneficiary' && step === 'approved' && !card && <button className="primary" disabled={pending} onClick={() => act('issue', id)}>{c.detailIssueCard}</button>}
+              {role === 'admin' && card && !card.revoked_at && <button className="secondary" disabled={pending} onClick={() => { if (confirm(c.detailRevokeConfirm)) act('revoke', id); }}>{c.detailRevoke}</button>}
+              {isOperator && card && <button className="secondary" disabled={pending} onClick={() => setView('delivery')}>{c.detailDelivery}</button>}
             </div>
             {card && <CardDownload beneficiary={{ ...b, owner_mobile: ownerProfile.data?.mobile || null }} card={card} role={role} refresh={refresh} />}
           </section>
           <section className="panel">
-            <h2>Requests</h2>
-            <p className="muted">Enrollment and verification progress for this family.</p>
+            <h2>{c.detailRequests}</h2>
+            <p className="muted">{c.detailRequestsNote}</p>
             <Feedback state={requests} />
-            {requests.data?.length === 0 && <p className="muted">No e-KYC, identity link or family addition requests yet.</p>}
+            {requests.data?.length === 0 && <p className="muted">{c.detailRequestsEmpty}</p>}
             {requests.data?.map(r => {
               const memberName = r.member_id ? b.st_members.find(m => m.id === r.member_id)?.full_name : null;
               const stage = r.status === 'rejected' ? 3 : r.status === 'approved' || r.status === 'auto_approved' ? 3 : r.status === 'pending_sha' || r.status === 'isa_recommended_rejection' ? 2 : 1;
@@ -220,10 +223,10 @@ function Detail({ id, role, profile, back, refresh, revision }) {
                   <div>
                     <strong>{requestKindLabel[r.kind]}{memberName ? ` · ${memberName}` : ''}</strong>
                     <small>{r.id} · {fmtDate(r.submitted_at)}</small>
-                    <div className="progress-steps" aria-label={`Progress: ${requestStatusLabel[r.status] || r.status}`}>
-                      <span className={stage >= 1 ? 'on' : ''}>Submitted</span>
-                      <span className={stage >= 2 ? 'on' : ''}>ISA review</span>
-                      <span className={stage >= 3 ? 'on' : ''}>{r.status === 'rejected' ? 'Rejected' : 'SHA decision'}</span>
+                    <div className="progress-steps" aria-label={c.detailProgress.replace('{status}', requestStatusLabel[r.status] || r.status)}>
+                      <span className={stage >= 1 ? 'on' : ''}>{c.detailSubmitted}</span>
+                      <span className={stage >= 2 ? 'on' : ''}>{c.detailIsaReview}</span>
+                      <span className={stage >= 3 ? 'on' : ''}>{r.status === 'rejected' ? c.detailRejected : c.detailShaDecision}</span>
                     </div>
                   </div>
                   <span className="pill">{requestStatusLabel[r.status] || r.status}{r.score !== null ? ` · ${r.score}%` : ''}</span>
@@ -239,24 +242,25 @@ function Detail({ id, role, profile, back, refresh, revision }) {
 }
 
 function Support({ revision, refresh }) {
+  const c = useCopy();
   const tickets = useRows(() => supabase.from('st_support').select('id,message,created_at').order('created_at', { ascending: false }).limit(20), [revision]);
   const [message, setMessage] = useState('');
   const { act, pending, error } = useActions(refresh);
   return (
     <div className="detail-grid">
       <section className="panel">
-        <h2>Submit a support ticket</h2>
-        <p className="muted">Do not include Aadhaar details, medical information or other sensitive data.</p>
+        <h2>{c.supportTitle}</h2>
+        <p className="muted">{c.supportNote}</p>
         <form className="stack" onSubmit={async e => { e.preventDefault(); if (await act('support', null, message)) setMessage(''); }}>
-          <label>What can we help with?<textarea required minLength={10} maxLength={600} value={message} onChange={e => setMessage(e.target.value)} /></label>
-          <button className="primary" disabled={pending}>Submit ticket</button>
+          <label>{c.supportLabel}<textarea required minLength={10} maxLength={600} value={message} onChange={e => setMessage(e.target.value)} /></label>
+          <button className="primary" disabled={pending}>{c.supportSubmit}</button>
           <ActionsError error={error} />
         </form>
       </section>
       <section className="panel">
-        <h2>Recent tickets</h2>
+        <h2>{c.supportRecent}</h2>
         <Feedback state={tickets} />
-        {tickets.data?.length === 0 && <p>No tickets yet.</p>}
+        {tickets.data?.length === 0 && <p>{c.supportEmpty}</p>}
         {tickets.data?.map(t => <div className="ticket" key={t.id}><strong>{date(t.created_at)}</strong><p>{t.message}</p></div>)}
       </section>
     </div>
@@ -264,38 +268,40 @@ function Support({ revision, refresh }) {
 }
 
 function Admin({ revision, refresh }) {
+  const c = useCopy();
   const profiles = useRows(() => supabase.from('st_profiles').select('id,role,created_at,mobile,assigned_roles,active_role').order('created_at', { ascending: false }).limit(100), [revision]);
   const assignments = useRows(() => supabase.from('st_assignments').select('actor_id,beneficiary_id').order('actor_id').limit(100), [revision]);
   const { act, pending, error } = useActions(refresh);
   return (
     <div className="detail-grid">
       <section className="panel">
-        <h2>Set account role</h2>
+        <h2>{c.adminRoleTitle}</h2>
         <Feedback state={profiles} />
         <form className="stack" onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); act('role', f.get('account'), f.get('role')); }}>
-          <label>Account<select name="account" required><option value="">Select account</option>{profiles.data?.filter(p => p.role !== 'admin').map(p => <option value={p.id} key={p.id}>{p.id} · {roles[p.role][0]}</option>)}</select></label>
-          <label>New role<select name="role">{Object.entries(roles).filter(([key]) => key !== 'admin').map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}</select></label>
-          <p className="muted">Changing a role removes existing case assignments.</p>
-          <button className="primary" disabled={pending}>Save role</button>
+          <label>{c.adminSelectAccount}<select name="account" required><option value="">{c.adminSelectAccount}</option>{profiles.data?.filter(p => p.role !== 'admin').map(p => <option value={p.id} key={p.id}>{p.id} · {roles[p.role][0]}</option>)}</select></label>
+          <label>{c.adminNewRole}<select name="role">{Object.entries(roles).filter(([key]) => key !== 'admin').map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}</select></label>
+          <p className="muted">{c.adminRoleNote}</p>
+          <button className="primary" disabled={pending}>{c.adminSaveRole}</button>
         </form>
         <ActionsError error={error} />
       </section>
       <section className="panel">
-        <h2>Case assignments</h2>
-        <p className="muted">Copy the record ID from the record details panel and assign an authorized staff or reviewer account.</p>
+        <h2>{c.adminAssignments}</h2>
+        <p className="muted">{c.adminAssignmentsNote}</p>
         <form className="stack" onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); act('assign', f.get('record').trim(), f.get('account')); }}>
-          <label>Record ID<input name="record" required maxLength={36} /></label>
-          <label>Staff account<select name="account" required><option value="">Select staff</option>{profiles.data?.filter(p => [...staffRoles, 'isa', 'sha'].includes(p.role)).map(p => <option value={p.id} key={p.id}>{p.id} · {roles[p.role][0]}</option>)}</select></label>
-          <button className="primary" disabled={pending}>Assign record</button>
+          <label>{c.adminRecordId}<input name="record" required maxLength={36} /></label>
+          <label>{c.adminStaffAccount}<select name="account" required><option value="">{c.adminSelectStaff}</option>{profiles.data?.filter(p => [...staffRoles, 'isa', 'sha'].includes(p.role)).map(p => <option value={p.id} key={p.id}>{p.id} · {roles[p.role][0]}</option>)}</select></label>
+          <button className="primary" disabled={pending}>{c.adminAssign}</button>
         </form>
         <Feedback state={assignments} />
-        {assignments.data?.map(a => <div className="ticket" key={`${a.actor_id}-${a.beneficiary_id}`}><p>Record: {a.beneficiary_id}<br />Staff: {a.actor_id}</p><button className="secondary" disabled={pending} onClick={() => act('unassign', a.beneficiary_id, a.actor_id)}>Remove assignment</button></div>)}
+        {assignments.data?.map(a => <div className="ticket" key={`${a.actor_id}-${a.beneficiary_id}`}><p>{c.adminRecord.replace('{id}', a.beneficiary_id)}<br />{c.adminStaff.replace('{id}', a.actor_id)}</p><button className="secondary" disabled={pending} onClick={() => act('unassign', a.beneficiary_id, a.actor_id)}>{c.adminRemoveAssignment}</button></div>)}
       </section>
     </div>
   );
 }
 
 function Audit() {
+  const c = useCopy();
   const [page, setPage] = useState(0);
   const [check, setCheck] = useState('');
   const [busy, setBusy] = useState(false);
@@ -303,22 +309,23 @@ function Audit() {
   function download() { const url = URL.createObjectURL(new Blob([JSON.stringify(entries.data, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = `securetrust-audit-page-${page + 1}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
   return (
     <section className="panel">
-      <h2>Tamper-evident ledger</h2>
-      <p className="muted">PostgreSQL hash chain for SecureTrust actions. This is not a blockchain.</p>
+      <h2>{c.auditTitle}</h2>
+      <p className="muted">{c.auditNote}</p>
       <div className="actions">
-        <button className="primary" disabled={busy} onClick={async () => { setBusy(true); const { data, error } = await supabase.rpc('st_check_ledger'); setCheck(error ? 'Unable to check the chain.' : data.valid ? `Chain consistent across ${data.events} events.` : 'Chain integrity check failed.'); setBusy(false); }}>Check integrity</button>
-        <button className="secondary" disabled={!entries.data?.length} onClick={download}>Export this page</button>
+        <button className="primary" disabled={busy} onClick={async () => { setBusy(true); const { data, error } = await supabase.rpc('st_check_ledger'); setCheck(error ? c.auditCheckError : data.valid ? c.auditCheckOk.replace('{n}', data.events) : c.auditCheckFail); setBusy(false); }}>{c.auditCheck}</button>
+        <button className="secondary" disabled={!entries.data?.length} onClick={download}>{c.auditExport}</button>
       </div>
       <p role="status">{check}</p>
       <Feedback state={entries} />
-      {entries.data?.length === 0 && <p>No events on this page.</p>}
+      {entries.data?.length === 0 && <p>{c.auditEmpty}</p>}
       {entries.data?.map(e => <details className="ticket" key={e.position}><summary>#{e.position} · {e.event.action} · {date(e.event.at)}</summary><pre>{JSON.stringify(e, null, 2)}</pre></details>)}
-      {(page > 0 || entries.data?.length === 30) && <div className="actions"><button className="secondary" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button><button className="secondary" disabled={entries.data?.length !== 30} onClick={() => setPage(page + 1)}>Next</button></div>}
+      {(page > 0 || entries.data?.length === 30) && <div className="actions"><button className="secondary" disabled={!page} onClick={() => setPage(page - 1)}>{c.searchPrevious}</button><button className="secondary" disabled={entries.data?.length !== 30} onClick={() => setPage(page + 1)}>{c.searchNext}</button></div>}
     </section>
   );
 }
 
 function Profile({ session }) {
+  const c = useCopy();
   const profile = useRows(() => supabase.from('st_profiles').select('id,role,created_at,mobile,assigned_roles,active_role,ekyc_verified_at').eq('id', session.user.id).single(), [session.user.id]);
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -330,25 +337,25 @@ function Profile({ session }) {
     try {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
-      setPassword(''); setNewPassword(''); setMessage('Password updated.');
+      setPassword(''); setNewPassword(''); setMessage(c.profileUpdated);
     } catch (error) { setMessage(authError(error)); }
     finally { setBusy(false); }
   }
   return (
     <section className="panel">
-      <span className="pill">Account profile</span>
-      <h2>Your account</h2>
-      {isBeneficiary ? <p>Mobile: {profile.data?.mobile ? `+91 ${profile.data.mobile.slice(2)}` : 'Not linked — link it in Account security'}</p> : <p>Email: {session.user.email}</p>}
-      <p>Role: {profile.data?.role || '—'} ({roles[profile.data?.role]?.[0] || 'SecureTrust member'})</p>
-      {profile.data?.assigned_roles?.length > 1 && <p>Assigned roles: {profile.data.assigned_roles.join(', ')}</p>}
-      <p>Member since: {profile.data?.created_at ? new Date(profile.data.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—'}</p>
+      <span className="pill">{c.profilePill}</span>
+      <h2>{c.profileTitle}</h2>
+      {isBeneficiary ? <p>{c.profileMobile.replace('{value}', profile.data?.mobile ? `+91 ${profile.data.mobile.slice(2)}` : c.profileMobileUnlinked)}</p> : <p>{c.profileEmail.replace('{value}', session.user.email)}</p>}
+      <p>{c.profileRole.replace('{role}', profile.data?.role || '—').replace('{label}', roles[profile.data?.role]?.[0] || c.profileMember)}</p>
+      {profile.data?.assigned_roles?.length > 1 && <p>{c.profileAssignedRoles.replace('{roles}', profile.data.assigned_roles.join(', '))}</p>}
+      <p>{c.profileSince.replace('{date}', profile.data?.created_at ? new Date(profile.data.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—')}</p>
       {!isBeneficiary && (
         <>
-          <h3>Change password</h3>
+          <h3>{c.profileChangePassword}</h3>
           <form className="stack" onSubmit={changePassword}>
-            <label>Current password<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
-            <label>New password<input type="password" autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required minLength={10} /></label>
-            <button className="primary" disabled={busy}>{busy ? 'Updating…' : 'Update password'}</button>
+            <label>{c.profileCurrent}<input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
+            <label>{c.profileNew}<input type="password" autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required minLength={10} /></label>
+            <button className="primary" disabled={busy}>{busy ? c.profileUpdating : c.profileUpdate}</button>
             {message && <p role="status">{message}</p>}
           </form>
         </>
@@ -358,6 +365,7 @@ function Profile({ session }) {
 }
 
 function OnboardingBanner({ session, onSecurity }) {
+  const c = useCopy();
   const [state, setState] = useState({ loading: true, hasPasskey: false, mobile: null });
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem(`st-onboard-dismissed-${session.user.id}`) === '1'; } catch { return false; } });
   useEffect(() => {
@@ -376,13 +384,13 @@ function OnboardingBanner({ session, onSecurity }) {
   if (state.loading || dismissed || (state.hasPasskey && state.mobile)) return null;
   function dismiss() { setDismissed(true); try { localStorage.setItem(`st-onboard-dismissed-${session.user.id}`, '1'); } catch {} }
   return (
-    <section className="panel onboarding-banner" aria-label="Finish setting up sign-in">
+    <section className="panel onboarding-banner" aria-label={c.onboardLabel}>
       <div>
-        <h2>Finish setting up your sign-in</h2>
-        <p className="muted">You signed in with a mobile OTP. Add a passkey for faster, password-free sign-in{state.mobile ? '' : ' and link your mobile number'}.</p>
+        <h2>{c.onboardTitle}</h2>
+        <p className="muted">{c.onboardNote.replace('{extra}', state.mobile ? '' : c.onboardExtra)}</p>
         <div className="actions">
-          <button className="primary" onClick={onSecurity}><ShieldCheck size={16} /> Set up in Account security</button>
-          <button className="secondary" onClick={dismiss}>Remind me later</button>
+          <button className="primary" onClick={onSecurity}><ShieldCheck size={16} /> {c.onboardSetup}</button>
+          <button className="secondary" onClick={dismiss}>{c.onboardLater}</button>
         </div>
       </div>
     </section>
@@ -390,6 +398,7 @@ function OnboardingBanner({ session, onSecurity }) {
 }
 
 export function Workspace({ session }) {
+  const c = useCopy();
   const [tab, setTab] = useState('overview');
   const [selected, setSelected] = useState(null);
   const [selectedRequest, setSelectedRequest] = useState(null);
@@ -397,46 +406,46 @@ export function Workspace({ session }) {
   const refresh = () => setRevision(v => v + 1);
   const profile = useRows(() => supabase.from('st_profiles').select('id,role,active_role,assigned_roles,ekyc_verified_at,hospital_id,mobile').eq('id', session.user.id).single(), [session.user.id, revision]);
   const role = profile.data?.active_role || profile.data?.role;
-  const [title, description] = roles[role] || ['SecureTrust workspace', ''];
+  const [title, description] = roles[role] || [c.wsTitle, ''];
   const isOperator = staffRoles.includes(role);
   const operatorVerified = Boolean(profile.data?.ekyc_verified_at);
   const tabs = [
-    ['overview', 'Overview', LayoutGrid],
-    ...(role && role !== 'auditor' ? [['records', 'Beneficiary records', UsersRound]] : []),
-    ...(role === 'beneficiary' ? [['cards', 'Card status', CreditCard], ['hospitals', 'Hospitals', Hospital]] : []),
-    ...(isOperator ? [['op-ekyc', 'Operator e-KYC', FileCheck2]] : []),
-    ...(isOperator ? [['verify-qr', 'Verify card QR', QrCode], ['monitoring', 'Security monitoring', ShieldCheck]] : []),
-    ...(['isa', 'sha'].includes(role) ? [['review', 'Review worklist', FileCheck2], ['card-status', 'Card status lookup', Search], ...(role === 'sha' ? [['card-actions', 'Card actions', ShieldCheck], ['monitoring', 'Security monitoring', ShieldCheck]] : [])] : []),
-    ...(role === 'agency' ? [['agency', 'Agency fulfillment', Printer]] : []),
-    ...(role === 'hospital' && profile.data?.hospital_id ? [['referrals', 'Referral inbox', Hospital]] : []),
-    ...(role === 'admin' ? [['admin', 'Access management', Settings]] : []),
-    ...(['admin', 'auditor'].includes(role) ? [['audit', 'Audit ledger', ShieldCheck]] : []),
-    ['profile', 'Profile', User],
-    ['support', 'Support', Headphones],
-    ['security', 'Account security', FileCheck2],
+    ['overview', c.wsOverview, LayoutGrid],
+    ...(role && role !== 'auditor' ? [['records', c.wsRecords, UsersRound]] : []),
+    ...(role === 'beneficiary' ? [['cards', c.wsCards, CreditCard], ['hospitals', c.wsHospitals, Hospital]] : []),
+    ...(isOperator ? [['op-ekyc', c.wsOpEkyc, FileCheck2]] : []),
+    ...(isOperator ? [['verify-qr', c.wsVerifyQr, QrCode], ['monitoring', c.wsMonitoring, ShieldCheck]] : []),
+    ...(['isa', 'sha'].includes(role) ? [['review', c.wsReview, FileCheck2], ['card-status', c.wsCardStatus, Search], ...(role === 'sha' ? [['card-actions', c.wsCardActions, ShieldCheck], ['monitoring', c.wsMonitoring, ShieldCheck]] : [])] : []),
+    ...(role === 'agency' ? [['agency', c.wsAgency, Printer]] : []),
+    ...(role === 'hospital' && profile.data?.hospital_id ? [['referrals', c.wsReferrals, Hospital]] : []),
+    ...(role === 'admin' ? [['admin', c.wsAdmin, Settings]] : []),
+    ...(['admin', 'auditor'].includes(role) ? [['audit', c.wsAudit, ShieldCheck]] : []),
+    ['profile', c.wsProfile, User],
+    ['support', c.wsSupport, Headphones],
+    ['security', c.wsSecurity, FileCheck2],
   ];
   function go(key) { setSelected(null); setSelectedRequest(null); setTab(key); }
   return (
     <main id="main" className="wrap inner-page">
       <div className="workspace-heading">
-        <p className="section-label"><span />SECURETRUST WORKSPACE</p>
+        <p className="section-label"><span />{c.wsLabel}</p>
         <h1>{title}</h1>
         <p className="muted">{description}</p>
         <RoleSwitch profile={profile.data} refresh={refresh} />
       </div>
       {!role ? <Feedback state={profile} /> : (
         <div className="workspace">
-          <nav className="workspace-nav" aria-label="Workspace">
+          <nav className="workspace-nav" aria-label={c.wsTitle}>
             {tabs.map(([key, label, Icon]) => <button type="button" key={key} className={tab === key ? 'on' : ''} aria-current={tab === key ? 'page' : undefined} onClick={() => go(key)}><Icon size={17} />{label}</button>)}
           </nav>
           <div className="workspace-content">
             {role === 'beneficiary' && <OnboardingBanner session={session} onSecurity={() => go('security')} />}
             {tab === 'overview' ? (
               <section className="panel">
-                <span className="pill">Test environment</span>
-                <h2>Welcome to your workspace</h2>
-                <p>Signed in as {role === 'beneficiary' ? 'beneficiary (mobile OTP)' : session.user.email}</p>
-                {isOperator && !operatorVerified && <p className="field-note">Complete operator e-KYC to submit beneficiary requests.</p>}
+                <span className="pill">{c.wsTestEnv}</span>
+                <h2>{c.wsWelcome}</h2>
+                <p>{c.wsSignedInAs} {role === 'beneficiary' ? c.wsBeneficiaryOtp : session.user.email}</p>
+                {isOperator && !operatorVerified && <p className="field-note">{c.wsCompleteOpEkyc}</p>}
                 <div className="actions">
                   {tabs.slice(1, 4).map(([key, label]) => <button className="secondary" key={key} onClick={() => go(key)}>{label}<ArrowRight size={16} /></button>)}
                 </div>
@@ -445,7 +454,7 @@ export function Workspace({ session }) {
               selected ? (
                 <>
                   <Detail id={selected} role={role} profile={profile.data} back={() => setSelected(null)} {...{ refresh, revision }} />
-                  {role === 'admin' && <p className="muted reference">Record ID: {selected}</p>}
+                  {role === 'admin' && <p className="muted reference">{c.wsRecordId.replace('{id}', selected)}</p>}
                 </>
               ) : <Records role={role} cardOnly={tab === 'cards'} onOpen={setSelected} {...{ refresh, revision }} />
             ) : tab === 'op-ekyc' && isOperator ? (
@@ -477,7 +486,7 @@ export function Workspace({ session }) {
             ) : tab === 'security' ? (
               <AccountSecurity email={session.user.email} role={role} />
             ) : (
-              <p>Select an available workspace section.</p>
+              <p>{c.wsSelectSection}</p>
             )}
           </div>
         </div>
