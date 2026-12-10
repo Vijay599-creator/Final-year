@@ -609,8 +609,45 @@ export function ReviewWorklist({ role, onOpen, refresh }) {
 
 const caseEventLabels = {
   submitted: 'Request submitted',
+  isa_decision: 'ISA decision recorded',
   decision: 'Review decision recorded',
 };
+
+export function CaseAudit({ requestId }) {
+  const [audit, setAudit] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function check() {
+    setBusy(true); setError('');
+    try {
+      const { data, error: e } = await supabase.rpc('st_case_audit', { p_request: requestId });
+      if (e) throw e;
+      setAudit(data);
+    } catch (e) { setError(e.message || 'Unable to verify the audit chain.'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <section aria-label="Audit integrity">
+      <h3>Audit integrity</h3>
+      <button className="secondary" disabled={busy} onClick={check}>Verify audit chain</button>
+      {audit && (
+        <>
+          <p role="status">{audit.integrity?.is_valid ? 'Audit hash chain verified.' : `Audit chain status ${audit.integrity?.status || 'unknown'}`}</p>
+          {audit.events?.length === 0 ? <p className="muted">No audit proofs were recorded for this case.</p> : (
+            <ul className="review-history">
+              {audit.events?.map((event, i) => (
+                <li key={`${event.event}-${event.occurred_at}-${i}`}>
+                  {String(event.event || '').replace(/^bis_/, '').replaceAll('_', ' ')} · {event.anchored ? 'Anchored' : 'Pending'}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {error && <p role="alert" className="error">{error}</p>}
+    </section>
+  );
+}
 
 export function CaseReview({ requestId, role, back, refresh }) {
   const [compared, setCompared] = useState(false);
@@ -674,6 +711,9 @@ export function CaseReview({ requestId, role, back, refresh }) {
           {r.document_digest && (
             <p><a className="help-link" href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Sample supporting document\nReference: ${r.document_reference || '—'}\nType: ${r.document_type || '—'}\nDigest: ${r.document_digest}`)}`} download={`supporting-document-${r.id}.txt`}>Download sample supporting document</a></p>
           )}
+          {r.st_beneficiaries?.st_cards?.id && (
+            <p className="field-note"><CheckCircle2 size={16} /> Demo card · {(r.st_beneficiaries.st_cards.status || '').toLowerCase()} · <span className="case-reference">{r.st_beneficiaries.st_cards.id}</span></p>
+          )}
           {available.length > 0 && (
             <form className="stack" onSubmit={submit}>
               <h3>Record a decision</h3>
@@ -707,13 +747,14 @@ export function CaseReview({ requestId, role, back, refresh }) {
               </ol>
             )}
           </section>
+          <CaseAudit requestId={r.id} />
         </section>
       )}
     </div>
   );
 }
 
-export function CardStatusLookup({ role }) {
+export function CardStatusLookup({ role, onOpen }) {
   const [by, setBy] = useState('reference');
   const [query, setQuery] = useState('');
   const [scheme, setScheme] = useState('PMJAY');
@@ -762,14 +803,14 @@ export function CardStatusLookup({ role }) {
       {error && <p className="error" role="alert">{error}</p>}
       {result?.length === 0 && <p className="muted">No matching cases.</p>}
       {result?.map(r => (
-        <div className="record" key={r.id}>
-          <div>
+        <button key={r.id} type="button" className="record review-row" onClick={() => onOpen?.(r.id)}>
+          <span>
             <strong>{r.st_members?.full_name || r.st_beneficiaries?.full_name}</strong>
             <small>{requestKindLabel[r.kind]} · {r.st_beneficiaries?.reference}</small>
             <small>{r.id}</small>
-          </div>
+          </span>
           <span className="pill">{requestStatusLabel[r.status] || r.status}{r.card ? ` · Card ${r.card.status === 'deactivated' ? 'deactivated' : fulfillmentLabel[r.card.fulfillment_status] || r.card.fulfillment_status}` : ''}</span>
-        </div>
+        </button>
       ))}
     </section>
   );
@@ -893,7 +934,7 @@ export function CardActions({ refresh }) {
   );
 }
 
-export function AgencyWorkspace({ refresh }) {
+export function AgencyWorkspace({ refresh, onDeliver }) {
   const [stage, setStage] = useState('ready');
   const [selected, setSelected] = useState([]);
   const [district, setDistrict] = useState('');
@@ -920,7 +961,7 @@ export function AgencyWorkspace({ refresh }) {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata', dateStyle: 'short' }).format(new Date());
   const batches = [...new Set((data.data || []).map(c => c.print_batch).filter(Boolean))].map(ref => {
     const inBatch = (data.data || []).filter(c => c.print_batch === ref);
-    return { reference: ref, district: inBatch[0]?.st_beneficiaries?.district || '—', cardCount: inBatch.length, printedOn: inBatch[0]?.printed_on || null };
+    return { reference: ref, district: inBatch[0]?.st_beneficiaries?.district || '—', cardCount: inBatch.length, activeCardCount: inBatch.filter(c => c.status === 'active').length, printedOn: inBatch[0]?.printed_on || null };
   });
   function exportCsv(batch) {
     const inBatch = (data.data || []).filter(c => c.print_batch === batch.reference && c.status === 'active');
@@ -955,7 +996,7 @@ export function AgencyWorkspace({ refresh }) {
         {!data.loading && rows.length === 0 && <p className="muted">No cards at this stage.</p>}
         {rows.map(card => (
           <div className="record" key={card.id}>
-            {selectable && <input type="checkbox" aria-label={`Select ${card.st_beneficiaries?.full_name}`} checked={selected.includes(card.id)} disabled={pending} onChange={e => setSelected(cur => e.target.checked ? [...cur, card.id] : cur.filter(x => x !== card.id))} />}
+            {selectable && <input type="checkbox" aria-label={`Select ${card.st_beneficiaries?.full_name}`} checked={selected.includes(card.id)} disabled={pending || (selected.length >= 50 && !selected.includes(card.id))} onChange={e => setSelected(cur => e.target.checked ? [...cur, card.id] : cur.filter(x => x !== card.id))} />}
             <div>
               <strong>{card.st_beneficiaries?.full_name}</strong>
               <small>{card.st_beneficiaries?.reference} · {card.st_beneficiaries?.district}</small>
@@ -963,6 +1004,7 @@ export function AgencyWorkspace({ refresh }) {
               {card.handed_over_on && <small>Handover {card.handed_over_on} · {card.handover_batch}</small>}
             </div>
             <span className="pill">{fulfillmentLabel[card.fulfillment_status]}</span>
+            {onDeliver && <button className="secondary" disabled={pending} onClick={() => onDeliver(card.beneficiary_id)}>{stage === 'handed_over' ? 'Verify delivery' : 'View card'}</button>}
           </div>
         ))}
         {stage === 'ready' && rows.length > 0 && (
@@ -1005,10 +1047,11 @@ export function AgencyWorkspace({ refresh }) {
             <div>
               <strong>{batch.district} · {batch.cardCount} {batch.cardCount === 1 ? 'card' : 'cards'}</strong>
               <small>{batch.reference}</small>
+              {batch.activeCardCount !== batch.cardCount && <small>{batch.activeCardCount} of {batch.cardCount} cards active</small>}
               {batch.printedOn ? <small>Printed {batch.printedOn}</small> : <small>Not printed yet</small>}
             </div>
             <div className="actions">
-              <button className="secondary" onClick={() => exportCsv(batch)}><Download size={15} /> Export batch CSV</button>
+              {batch.activeCardCount > 0 && <button className="secondary" onClick={() => exportCsv(batch)}><Download size={15} /> Export batch CSV</button>}
               {!batch.printedOn && (
                 <form onSubmit={async e => {
                   e.preventDefault();
@@ -1032,6 +1075,8 @@ export function AgencyWorkspace({ refresh }) {
   );
 }
 
+const fulfillmentEventLabels = { PRINT_QUEUED: 'Queued for printing', PRINTED: 'Printed', HANDED_OVER: 'Handed to delivery agent', DELIVERED: 'Receipt confirmed', DEACTIVATED: 'Card deactivated' };
+
 export function CardDelivery({ beneficiary, card, role, back, refresh }) {
   const [method, setMethod] = useState('OTP');
   const [proof, setProof] = useState(null);
@@ -1042,6 +1087,7 @@ export function CardDelivery({ beneficiary, card, role, back, refresh }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const { act, pending } = useActions(refresh);
+  const history = useRows(() => supabase.rpc('st_card_history', { p_card: card.id }), [card.id, card.fulfillment_status, card.delivered_at]);
   function clearProof() { setProof(null); setReceiverCode(''); setStaffCode(''); setConfirmSample(false); setError(''); }
   function start() {
     clearProof(); setBusy(true);
@@ -1061,7 +1107,8 @@ export function CardDelivery({ beneficiary, card, role, back, refresh }) {
     if (id) { clearProof(); setNotice('Demo card delivery recorded.'); }
   }
   const ready = /^\d{6}$/.test(staffCode) && (method === 'OTP' ? /^\d{6}$/.test(receiverCode) : confirmSample);
-  const canDeliver = ['handed_over', 'printed', 'queued', 'ready'].includes(card.fulfillment_status) && card.status === 'active';
+  const canDeliver = card.status === 'active' && (role === 'agency' ? card.fulfillment_status === 'handed_over' : card.fulfillment_status === 'ready');
+  const historyEvents = history.data?.events || [];
   return (
     <div>
       <button className="text-button" onClick={back}><ArrowLeft size={16} /> Back to family record</button>
@@ -1108,7 +1155,20 @@ export function CardDelivery({ beneficiary, card, role, back, refresh }) {
             </div>
           </>
         ) : card.fulfillment_status !== 'delivered' && card.status !== 'deactivated' && (
-          <p className="field-note">Follow this card in the agency workflow.</p>
+          <p className="field-note">{role === 'agency' ? 'Agency delivery opens after handover.' : 'Follow this card in the agency workflow.'}</p>
+        )}
+        {historyEvents.length > 0 && (
+          <section aria-label="Fulfillment history">
+            <h3>Fulfillment history</h3>
+            <ol className="review-history">
+              {historyEvents.map((event, i) => (
+                <li key={`${event.type}-${event.occurred_at}-${i}`}>
+                  <strong>{fulfillmentEventLabels[event.type] || event.type}</strong>
+                  <span>{event.actor} · <time dateTime={event.occurred_at}>{fmtDate(event.occurred_at)}</time></span>
+                </li>
+              ))}
+            </ol>
+          </section>
         )}
       </section>
     </div>
@@ -1124,7 +1184,32 @@ export function FamilyAddition({ beneficiary, role, back, refresh }) {
   const [file, setFile] = useState(null);
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState('');
+  const [method, setMethod] = useState('OTP');
+  const [proof, setProof] = useState(null);
+  const [identityCode, setIdentityCode] = useState('');
+  const [operatorCode, setOperatorCode] = useState('');
+  const [confirmSample, setConfirmSample] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [verifyError, setVerifyError] = useState('');
   const { act, pending, error } = useActions(refresh);
+  function clearVerification() {
+    setProof(null); setVerified(false); setIdentityCode(''); setOperatorCode(''); setConfirmSample(false); setVerifyError(''); setConsent(false); setFile(null);
+  }
+  function startVerification() {
+    clearVerification();
+    setProof({
+      demoCode: method === 'OTP' ? String(Math.floor(100000 + Math.random() * 900000)) : null,
+      operatorCode: String(Math.floor(100000 + Math.random() * 900000)),
+    });
+  }
+  function verifyBoth(event) {
+    event.preventDefault();
+    if (!proof) return;
+    const identityOk = method === 'OTP' ? identityCode === proof.demoCode : confirmSample;
+    if (!identityOk || operatorCode !== proof.operatorCode) { setVerifyError('The verification codes did not match. Start verification again.'); return; }
+    setVerified(true); setIdentityCode(''); setOperatorCode('');
+  }
+  const proofReady = /^\d{6}$/.test(operatorCode) && (method === 'OTP' ? /^\d{6}$/.test(identityCode) : confirmSample);
   async function submit(event) {
     event.preventDefault();
     setNotice('');
@@ -1135,33 +1220,62 @@ export function FamilyAddition({ beneficiary, role, back, refresh }) {
       digest = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
     }
     const id = await act('member_add_request', beneficiary.id, JSON.stringify({ identity_ref: identityRef, birth_date: birthDate, relationship, document_type: documentType, document_reference: documentReference, document_digest: digest || null }));
-    if (id) { setNotice('Family addition submitted for ISA review.'); setIdentityRef(''); setBirthDate(''); setFile(null); }
+    if (id) { setNotice('Family addition submitted for ISA review.'); setIdentityRef(''); setBirthDate(''); clearVerification(); }
   }
   return (
     <div>
       <button className="text-button" onClick={back}><ArrowLeft size={16} /> Back to family record</button>
       <section className="panel">
         <h2>Add family member</h2>
-        <p className="muted">Submit synthetic member details with a supporting document reference. The member is added only after approval.</p>
-        <form className="stack" onSubmit={submit}>
-          <label>Synthetic identity reference<input value={identityRef} onChange={e => setIdentityRef(e.target.value)} placeholder="DEMO-ID-003" maxLength={40} required /></label>
-          <label>Date of birth<input type="date" value={birthDate} onChange={e => setBirthDate(e.target.value)} required /></label>
-          <label>Relationship to the family
-            <select value={relationship} onChange={e => setRelationship(e.target.value)}>
-              <option value="CHILD">Child</option><option value="SIBLING">Sibling</option><option value="PARENT">Parent</option><option value="SPOUSE">Spouse</option><option value="OTHER">Other</option>
+        <p className="muted">Verify the new member and the operator, then submit synthetic member details with a supporting document reference. The member is added only after approval.</p>
+        <div className="stack">
+          <h3>Dual verification</h3>
+          <label>Synthetic identity reference<input value={identityRef} onChange={e => { setIdentityRef(e.target.value); clearVerification(); }} placeholder="DEMO-ID-003" maxLength={40} required /></label>
+          <label>Verification method
+            <select value={method} disabled={pending} onChange={e => { setMethod(e.target.value); clearVerification(); }}>
+              <option value="OTP">Identity OTP</option><option value="FINGERPRINT">Fingerprint simulation</option><option value="IRIS">Iris simulation</option>
             </select>
           </label>
-          <label>Document type
-            <select value={documentType} onChange={e => setDocumentType(e.target.value)}>
-              <option value="BIRTH_RECORD">Demo birth record</option><option value="RELATIONSHIP_RECORD">Demo relationship record</option>
-            </select>
-          </label>
-          <label>Demo document reference<input value={documentReference} onChange={e => setDocumentReference(e.target.value)} pattern="DEMO-DOC-[A-Z0-9]{1,16}" maxLength={25} required /></label>
-          <p><a className="help-link" href={`data:text/plain;charset=utf-8,${encodeURIComponent('Sample supporting document\nThis is a synthetic fixture for demonstration only.')}`} download="sample-supporting-document.txt">Get sample supporting document</a></p>
-          <label>Attach sample supporting document<input type="file" accept=".txt,text/plain" onChange={e => setFile(e.target.files?.[0] ?? null)} required /></label>
-          <label className="check-field"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I consent to submitting this synthetic request.</label>
-          <button className="primary" disabled={pending || !consent || !file}>Submit for ISA review</button>
-        </form>
+          <div className="actions"><button className="secondary" disabled={pending || !identityRef.trim()} onClick={startVerification}>{proof ? 'Start new verification' : 'Start verification'}</button></div>
+          {proof && !verified && (
+            <form className="stack" onSubmit={verifyBoth}>
+              {proof.demoCode ? (
+                <>
+                  <label>Identity OTP<input value={identityCode} onChange={e => setIdentityCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="off" maxLength={6} required /></label>
+                  <p className="field-note">Simulated identity code <strong>{proof.demoCode}</strong></p>
+                </>
+              ) : (
+                <label className="check-field"><input type="checkbox" checked={confirmSample} onChange={e => setConfirmSample(e.target.checked)} /> Confirm the simulated {method.toLowerCase()} check</label>
+              )}
+              <label>Operator OTP<input value={operatorCode} onChange={e => setOperatorCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="off" maxLength={6} required /></label>
+              <p className="field-note">Simulated operator code <strong>{proof.operatorCode}</strong></p>
+              <button className="primary" disabled={pending || !proofReady}>Verify both parties</button>
+            </form>
+          )}
+          {verifyError && <p className="error" role="alert">{verifyError}</p>}
+          {verified && <p className="verified field-note" role="status">Both parties verified.</p>}
+        </div>
+        {verified && (
+          <form className="stack" onSubmit={submit}>
+            <h3>Review the verified sample</h3>
+            <label>Date of birth<input type="date" value={birthDate} onChange={e => setBirthDate(e.target.value)} required /></label>
+            <label>Relationship to the family
+              <select value={relationship} onChange={e => setRelationship(e.target.value)}>
+                <option value="CHILD">Child</option><option value="SIBLING">Sibling</option><option value="PARENT">Parent</option><option value="SPOUSE">Spouse</option><option value="OTHER">Other</option>
+              </select>
+            </label>
+            <label>Document type
+              <select value={documentType} onChange={e => setDocumentType(e.target.value)}>
+                <option value="BIRTH_RECORD">Demo birth record</option><option value="RELATIONSHIP_RECORD">Demo relationship record</option>
+              </select>
+            </label>
+            <label>Demo document reference<input value={documentReference} onChange={e => setDocumentReference(e.target.value)} pattern="DEMO-DOC-[A-Z0-9]{1,16}" maxLength={25} required /></label>
+            <p><a className="help-link" href={`data:text/plain;charset=utf-8,${encodeURIComponent('Sample supporting document\nThis is a synthetic fixture for demonstration only.')}`} download="sample-supporting-document.txt">Get sample supporting document</a></p>
+            <label>Attach sample supporting document<input type="file" accept=".txt,text/plain" onChange={e => setFile(e.target.files?.[0] ?? null)} required /></label>
+            <label className="check-field"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> I consent to submitting this synthetic request.</label>
+            <button className="primary" disabled={pending || !consent || !file}>Submit for ISA review</button>
+          </form>
+        )}
         <ActionsError error={error} />
         {notice && <p role="status" className="verified field-note">{notice}</p>}
       </section>

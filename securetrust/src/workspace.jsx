@@ -404,7 +404,7 @@ export function Workspace({ session }) {
     ['overview', 'Overview', LayoutGrid],
     ...(role && role !== 'auditor' ? [['records', 'Beneficiary records', UsersRound]] : []),
     ...(role === 'beneficiary' ? [['cards', 'Card status', CreditCard], ['hospitals', 'Hospitals', Hospital]] : []),
-    ...(isOperator && !operatorVerified ? [['op-ekyc', 'Operator e-KYC', FileCheck2]] : []),
+    ...(isOperator ? [['op-ekyc', 'Operator e-KYC', FileCheck2]] : []),
     ...(isOperator ? [['verify-qr', 'Verify card QR', QrCode], ['monitoring', 'Security monitoring', ShieldCheck]] : []),
     ...(['isa', 'sha'].includes(role) ? [['review', 'Review worklist', FileCheck2], ['card-status', 'Card status lookup', Search], ...(role === 'sha' ? [['card-actions', 'Card actions', ShieldCheck], ['monitoring', 'Security monitoring', ShieldCheck]] : [])] : []),
     ...(role === 'agency' ? [['agency', 'Agency fulfillment', Printer]] : []),
@@ -453,7 +453,7 @@ export function Workspace({ session }) {
             ) : tab === 'review' && ['isa', 'sha'].includes(role) ? (
               selectedRequest ? <CaseReview requestId={selectedRequest} role={role} back={() => setSelectedRequest(null)} refresh={refresh} /> : <ReviewWorklist role={role} onOpen={setSelectedRequest} refresh={refresh} />
             ) : tab === 'card-status' && ['isa', 'sha'].includes(role) ? (
-              <CardStatusLookup role={role} />
+              selectedRequest ? <CaseReview requestId={selectedRequest} role={role} back={() => setSelectedRequest(null)} refresh={refresh} /> : <CardStatusLookup role={role} onOpen={setSelectedRequest} />
             ) : tab === 'card-actions' && role === 'sha' ? (
               <CardActions refresh={refresh} />
             ) : tab === 'verify-qr' && isOperator ? (
@@ -461,7 +461,7 @@ export function Workspace({ session }) {
             ) : tab === 'monitoring' && (role === 'sha' || isOperator) ? (
               <SecurityAlerts />
             ) : tab === 'agency' && role === 'agency' ? (
-              <AgencyWorkspace refresh={refresh} />
+              selected ? <Detail id={selected} role={role} profile={profile.data} back={() => setSelected(null)} {...{ refresh, revision }} /> : <AgencyWorkspace refresh={refresh} onDeliver={setSelected} />
             ) : tab === 'referrals' && role === 'hospital' ? (
               <ReferralInbox profile={profile.data} refresh={refresh} />
             ) : tab === 'hospitals' && role === 'beneficiary' ? (
