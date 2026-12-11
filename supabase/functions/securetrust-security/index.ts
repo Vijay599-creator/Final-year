@@ -6,8 +6,18 @@ const url = Deno.env.get('SUPABASE_URL')!;
 const authOptions = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
 const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: authOptions });
 const auth = () => createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: authOptions });
-const origin = Deno.env.get('SECURETRUST_ORIGIN') ?? '';
-const rpId = (() => { try { const parsed = new URL(origin); return parsed.origin === origin && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost')) ? parsed.hostname : ''; } catch { return ''; } })();
+const configuredOrigin = (() => { try { const parsed = new URL(Deno.env.get('SECURETRUST_ORIGIN') ?? ''); return parsed.origin === (Deno.env.get('SECURETRUST_ORIGIN') ?? '') && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost')) ? parsed.origin : ''; } catch { return ''; } })();
+type OriginCtx = { origin: string; rpId: string };
+function originCtx(requestOrigin: string | null): OriginCtx {
+  const candidate = requestOrigin && (requestOrigin === configuredOrigin || isLocalhostOrigin(requestOrigin)) ? requestOrigin : configuredOrigin;
+  try {
+    const parsed = new URL(candidate);
+    return { origin: parsed.origin, rpId: parsed.hostname };
+  } catch { return { origin: '', rpId: '' }; }
+}
+function isLocalhostOrigin(value: string) {
+  try { const parsed = new URL(value); return parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'); } catch { return false; }
+}
 const synthetic = Deno.env.get('SECURETRUST_SYNTHETIC_FACE') === 'enabled';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const enc = new TextEncoder();
@@ -157,10 +167,10 @@ async function requireOtpProof(user: User, mobile: unknown, code: unknown) {
   if (!profile || profile.mobile !== normalized) bad('Verify the mobile number linked to this account.');
   await verifyMobileOtp(normalized, code, 'mobile_bind');
 }
-async function issueSession(user: User) {
+async function issueSession(user: User, ctx: OriginCtx) {
   // Generate an Auth token for this verified identity without sending mail or exposing the link.
   const email = user.email!;
-  const link = await db.auth.admin.generateLink({ type: 'magiclink', email, options: { redirectTo: new URL('/auth/callback', origin).href } });
+  const link = await db.auth.admin.generateLink({ type: 'magiclink', email, options: { redirectTo: new URL('/auth/callback', ctx.origin).href } });
   if (link.error || link.data.user.id !== user.id) bad();
   const result = await auth().auth.verifyOtp({ token_hash: link.data.properties.hashed_token, type: 'magiclink' });
   const session = result.data.session;
@@ -177,7 +187,7 @@ async function readBody(req: Request) {
   if (!content || typeof content !== 'object' || Array.isArray(content)) bad('Expected a JSON object.');
   return content as Record<string, any>;
 }
-async function handle(body: Record<string, any>, req: Request) {
+async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
   const action = body.action;
   if (action === 'captcha_issue') {
     await limit('public:captcha_issue', 120);
@@ -202,7 +212,7 @@ async function handle(body: Record<string, any>, req: Request) {
     if (purpose === 'card_download') return { ok: true };
     const user = await ensureBeneficiary(mobile);
     await audit(user.id, 'mobile_otp_signed_in');
-    return issueSession(user);
+    return issueSession(user, ctx);
   }
   if (action === 'csc_start') {
     await limit('public:csc_start', 60);
@@ -237,11 +247,11 @@ async function handle(body: Record<string, any>, req: Request) {
     if (!profile.mobile) bad('This CSC account has no mobile number linked for BIS verification.');
     await verifyMobileOtp(profile.mobile, body.code, 'sign_in');
     await audit(profile.id, 'csc_signed_in');
-    return issueSession(account);
+    return issueSession(account, ctx);
   }
   if (action === 'authenticate_options') {
     await limit('public:auth_options', 250);
-    const options = await generateAuthenticationOptions({ rpID: rpId, userVerification: 'required', timeout: 90000 });
+    const options = await generateAuthenticationOptions({ rpID: ctx.rpId, userVerification: 'required', timeout: 90000 });
     return { options, ticket: await ticket('authenticate', options.challenge, null) };
   }
   if (action === 'authenticate_finish') {
@@ -253,7 +263,7 @@ async function handle(body: Record<string, any>, req: Request) {
     await limit(`assert:${credential.owner_id}`, 18);
     let newCounter: number;
     try {
-      const result = await verifyAuthenticationResponse({ response: body.response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpId, requireUserVerification: true, credential: { id: credential.id, publicKey: decode(credential.public_key), counter: Number(credential.counter) } });
+      const result = await verifyAuthenticationResponse({ response: body.response, expectedChallenge, expectedOrigin: ctx.origin, expectedRPID: ctx.rpId, requireUserVerification: true, credential: { id: credential.id, publicKey: decode(credential.public_key), counter: Number(credential.counter) } });
       if (!result.verified) bad();
       newCounter = result.authenticationInfo.newCounter;
     } catch { return bad(); }
@@ -261,7 +271,7 @@ async function handle(body: Record<string, any>, req: Request) {
     const updated = checked(await db.from('st_passkeys').update({ counter: newCounter, used_at: new Date().toISOString() }).eq('id', credential.id).is('revoked_at', null).eq('counter', credential.counter).select('id').maybeSingle());
     if (!updated) bad('This passkey changed. Try again.');
     await audit(user.id, 'passkey_signed_in');
-    return issueSession(user);
+    return issueSession(user, ctx);
   }
   if (action === 'recovery_finish') {
     await limit('public:recovery_finish', 120);
@@ -282,7 +292,7 @@ async function handle(body: Record<string, any>, req: Request) {
     }
     const owner = checked(await db.rpc('st_recover', { kit: id, candidate }));
     if (typeof owner !== 'string') throw new RequestError(400, 'Recovery failed. The kit may be invalid, expired, used or locked.');
-    return issueSession(await eligible(owner));
+    return issueSession(await eligible(owner), ctx);
   }
   const user = await principal(req);
   await limit(`user:${user.id}`, 25);
@@ -338,7 +348,7 @@ async function handle(body: Record<string, any>, req: Request) {
     case 'register_options': {
       const keys = checked(await db.from('st_passkeys').select('id').eq('owner_id', user.id).is('revoked_at', null).limit(10));
       if (keys!.length >= 10) bad('Remove an old passkey before adding another.');
-      const options = await generateRegistrationOptions({ rpName: 'PM-JAY SecureTrust', rpID: rpId, userID: enc.encode(user.id), userName: user.email!, attestationType: 'none', timeout: 90000, excludeCredentials: keys!.map(({ id }) => ({ id })), authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
+      const options = await generateRegistrationOptions({ rpName: 'PM-JAY SecureTrust', rpID: ctx.rpId, userID: enc.encode(user.id), userName: user.email!, attestationType: 'none', timeout: 90000, excludeCredentials: keys!.map(({ id }) => ({ id })), authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
       return { options, ticket: await ticket('register', options.challenge, user.id) };
     }
     case 'register_finish': {
@@ -347,7 +357,7 @@ async function handle(body: Record<string, any>, req: Request) {
       if (!label) bad('Enter a name for this device.');
       let credential;
       try {
-        const result = await verifyRegistrationResponse({ response: body.response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpId, requireUserVerification: true });
+        const result = await verifyRegistrationResponse({ response: body.response, expectedChallenge, expectedOrigin: ctx.origin, expectedRPID: ctx.rpId, requireUserVerification: true });
         if (!result.verified || !result.registrationInfo) bad();
         credential = result.registrationInfo!.credential;
       } catch { return bad(); }
@@ -384,16 +394,14 @@ async function handle(body: Record<string, any>, req: Request) {
 
 Deno.serve(async (req) => {
   const requestOrigin = req.headers.get('Origin');
-  const configuredOrigin = (() => { try { const parsed = new URL(origin); return parsed.origin === origin && (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost')) ? parsed.origin : ''; } catch { return ''; } })();
-  const isLocalhost = (() => { try { const parsed = new URL(requestOrigin ?? ''); return parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'); } catch { return false; } })();
-  const allowedOrigin = requestOrigin && (requestOrigin === configuredOrigin || isLocalhost) ? requestOrigin : '';
+  const allowedOrigin = requestOrigin && (requestOrigin === configuredOrigin || isLocalhostOrigin(requestOrigin)) ? requestOrigin : '';
   const headers: Record<string,string> = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', Vary: 'Origin', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
   if (allowedOrigin) headers['Access-Control-Allow-Origin'] = allowedOrigin;
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers });
   if (!allowedOrigin) return json({ error: 'Security features require the configured portal origin.' }, 503);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (req.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
-  try { return json(await handle(await readBody(req), req)); }
+  try { return json(await handle(await readBody(req), req, originCtx(requestOrigin))); }
   catch (error) {
     if (error instanceof RequestError) return json({ error: error.message }, error.status);
     console.error('[securetrust-security] Security operation failed');
