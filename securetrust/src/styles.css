@@ -4,3 +4,33 @@
 @media(max-width:940px){.wrap{width:calc(100% - 48px)}.hero-inner{gap:24px;grid-template-columns:minmax(0,1fr) minmax(300px,345px)}.hero-art{right:130px}.header-inner{gap:10px}.brand strong{font-size:1.03rem}.nav{gap:15px}.header-cta{padding-inline:10px}.workspace{grid-template-columns:174px minmax(0,1fr)}}
 @media(max-width:750px){.wrap{width:calc(100% - 36px)}.header-inner{height:64px;position:relative}.menu-toggle{display:grid;place-items:center;background:white;border:0;color:#235b49;padding:6px;margin-left:auto}.nav{display:none}.nav.nav-open{display:grid;position:absolute;top:calc(100% - 1px);left:0;right:0;padding:15px;background:white;border:1px solid var(--line);border-radius:0 0 10px 10px;z-index:3;gap:14px}.nav .current:after{display:none}.hero-inner{grid-template-columns:1fr;gap:24px;min-height:0;padding-block:32px}.hero-copy{max-width:100%}.hero h1{font-size:clamp(2.3rem,8.8vw,3.8rem)}.hero-art{width:460px;max-width:95vw;right:-25%;top:150px}.hero-description{margin-block:14px 17px}.signin{max-width:450px;width:100%;justify-self:center}.notice .wrap{gap:7px;padding-block:8px}.notice p{line-height:1.25}.notice a{display:none}.feature-grid{gap:10px}.feature{padding:14px}.footer-inner{flex-wrap:wrap}.workspace{display:block}.workspace-nav{flex-direction:row;flex-wrap:wrap;margin-bottom:14px}.workspace-nav button{padding:7px}.footer-inner .brand{margin-right:10px}}
 @media(max-width:490px){.header-cta{font-size:.78rem}.header-cta svg{display:none}.utility-inner>div{gap:9px}.utility button span{display:none}.utility-inner,.notice{font-size:.7rem}.signin{padding:19px}.feature-grid,.info-grid,.detail-grid,.filters{grid-template-columns:1fr}.record{flex-wrap:wrap}.record>div{flex-basis:100%}.services{padding-block:30px}.inner-page{padding-block:28px 42px}.footer-inner{display:grid}}
+/* NHA Beneficiary Portal Workflows */
+.eligibility-badge{display:flex;align-items:center;gap:6px;color:#17634f;font-weight:700;font-size:.85rem}
+.card-status{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.card-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.claims-list,.grievances-list{display:grid;gap:12px}
+.claim-card,.grievance-card{flex-direction:column;align-items:stretch}
+.claim-header,.grievance-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}
+.claim-header>div:first-child,.grievance-header>div:first-child{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.claim-header>div:last-child,.grievance-header>div:last-child{text-align:right}
+.claim-timeline{display:flex;gap:16px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.timeline-step{display:flex;align-items:center;gap:6px;font-size:.82rem;color:var(--muted)}
+.timeline-step.completed{color:#17634f;font-weight:600}
+.timeline-step.pending{opacity:.6}
+.status-approved{background:#eaf4ec;color:#17634f}
+.status-settled{background:#e6f2e9;color:#114c3d}
+.status-rejected{background:#faeee9;color:#8f3027}
+.status-review{background:#fff4e5;color:#85611f}
+.status-pending{background:#f0f4ef;color:#556960}
+.status-open{background:#fff4e5;color:#85611f}
+.status-in_progress{background:#e9edf7;color:#455f94}
+.status-resolved{background:#eaf4ec;color:#17634f}
+.status-closed{background:#f0f4ef;color:#556960}
+.resolution{margin-top:10px;padding:10px;background:#f8f9f4;border-radius:8px;border-left:3px solid #17634f}
+.grievance-status-icon{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:#f0f4ef;color:#17634f;flex-shrink:0}
+.beneficiary-info{margin-bottom:16px;padding:12px;background:#f8f9f4;border-radius:8px}
+.abha-linked{padding:16px;background:#eaf4ec;border-radius:10px;border:1px solid #c8e6c9}
+.linked-status{display:flex;gap:12px;align-items:flex-start;margin-bottom:12px}
+.linked-status svg{color:#17634f;flex-shrink:0;margin-top:2px}
+.field-note{font-size:.85rem;color:var(--muted);margin-top:8px}
+.bis-aadhaar .bis-login-hint{margin-bottom:12px}

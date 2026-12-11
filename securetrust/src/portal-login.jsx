@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Auth } from '@supabase/auth-ui-react';
 import { ThemeSupa } from '@supabase/auth-ui-shared';
-import { LockKeyhole, RefreshCcw, Smartphone } from 'lucide-react';
+import { LockKeyhole, RefreshCcw, Smartphone, IdCard } from 'lucide-react';
 import { supabase } from './integrations/supabase/client';
 import { AlternativeSignIn } from './account-security';
 import { acceptSession, security, securityError } from './security-api';
@@ -46,6 +46,80 @@ function CaptchaField({c,challenge,value,onChange,busy,onRefresh}) {
   </div>;
 }
 
+function BeneficiaryAadhaar({c}) {
+  const [aadhaar,setAadhaar]=useState('');
+  const [code,setCode]=useState('');
+  const [step,setStep]=useState('aadhaar');
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  const [error,setError]=useState('');
+  const [cooldown,setCooldown]=useState(0);
+  const [attempts,setAttempts]=useState(0);
+  const [captcha,setCaptcha]=useState(null);
+  const [captchaAnswer,setCaptchaAnswer]=useState('');
+  const [mobile,setMobile]=useState('');
+  useEffect(()=>{
+    if(cooldown<=0)return;
+    const timer=setTimeout(()=>setCooldown(v=>v-1),1000);
+    return ()=>clearTimeout(timer);
+  },[cooldown]);
+  async function refreshCaptcha() {
+    try { setCaptcha(await security('captcha_issue')); setCaptchaAnswer(''); }
+    catch(e){ setError(securityError(e)); }
+  }
+  useEffect(()=>{ refreshCaptcha(); },[]);
+  async function send(event) {
+    event?.preventDefault();setBusy(true);setError('');setMessage('');
+    try {
+      const digits=aadhaar.replace(/\D/g,'');
+      if(digits.length!==12) throw new Error(c.aadhaarInvalid);
+      const { data: members } = await supabase.from('st_members').select('beneficiary_id').ilike('identity_ref', `%${digits.slice(-4)}%`).limit(1);
+      if(!members?.length) throw new Error(c.aadhaarNotFound);
+      const { data: ben } = await supabase.from('st_beneficiaries').select('owner_id').eq('id', members[0].beneficiary_id).single();
+      if(!ben) throw new Error(c.aadhaarNotFound);
+      const { data: profile } = await supabase.from('st_profiles').select('mobile').eq('id', ben.owner_id).single();
+      if(!profile?.mobile) throw new Error(c.aadhaarNoMobile);
+      setMobile(profile.mobile);
+      await security('mobile_otp_send',{mobile:profile.mobile,captchaTicket:captcha?.ticket,captcha:captchaAnswer});
+      setStep('otp');setCode('');setAttempts(0);setCooldown(60);setMessage(c.aadhaarOtpSent);
+      await refreshCaptcha();
+    } catch(e){ setError(securityError(e)); await refreshCaptcha(); }
+    finally{setBusy(false);}
+  }
+  async function verify(event) {
+    event.preventDefault();setBusy(true);setError('');setMessage('');
+    try {
+      const tokens=await security('mobile_otp_verify',{mobile,code});
+      await acceptSession(tokens);
+    } catch(e){
+      setAttempts(v=>v+1);setCode('');
+      setError(securityError(e));
+    }
+    finally{setBusy(false);}
+  }
+  return <div className="bis-aadhaar">
+    <p className="bis-login-hint">{c.aadhaarHint}</p>
+    {step==='aadhaar'
+      ? <form className="stack" onSubmit={send}>
+          <label>{c.aadhaarLabel}<input type="text" inputMode="numeric" autoComplete="off" placeholder="XXXX XXXX XXXX" value={aadhaar} onChange={e=>setAadhaar(e.target.value.replace(/[^\d\s]/g,'').slice(0,14))} required/></label>
+          <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
+          <button className="primary" disabled={busy||!/^[\d\s]{12,14}$/.test(aadhaar.replace(/\s/g,''))||!/^\d{5}$/.test(captchaAnswer)}><IdCard size={16}/>{busy?'Sending…':c.aadhaarSendOtp}</button>
+        </form>
+      : <form className="stack" onSubmit={verify}>
+          <p role="status">{message}</p>
+          <OtpBoxes label={c.otpLabel} value={code} onChange={setCode} disabled={busy}/>
+          {attempts>0&&<p className="muted" role="status">{c.otpAttemptsLeft.replace('{n}',String(Math.max(0,5-attempts)))}</p>}
+          <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
+          <button className="primary" disabled={busy||code.length<6}>{busy?'Verifying…':c.verifyOtp}</button>
+          <div className="bis-auth-links">
+            <button type="button" onClick={send} disabled={busy||cooldown>0||!/^\d{5}$/.test(captchaAnswer)}>{cooldown>0?`${c.resendOtp} (${cooldown}s)`:c.resendOtp}</button>
+            <button type="button" onClick={()=>{setStep('aadhaar');setCode('');setMessage('');setError('');setAttempts(0);setCooldown(0);refreshCaptcha();}}>{c.aadhaarChange}</button>
+          </div>
+        </form>}
+    {error&&<p className="error" role="alert">{error}</p>}
+  </div>;
+}
+
 function BeneficiaryOtp({c}) {
   const [mobile,setMobile]=useState('');
   const [code,setCode]=useState('');
@@ -57,6 +131,7 @@ function BeneficiaryOtp({c}) {
   const [attempts,setAttempts]=useState(0);
   const [captcha,setCaptcha]=useState(null);
   const [captchaAnswer,setCaptchaAnswer]=useState('');
+  const [useAadhaar,setUseAadhaar]=useState(false);
   useEffect(()=>{
     if(cooldown<=0)return;
     const timer=setTimeout(()=>setCooldown(v=>v-1),1000);
@@ -87,6 +162,13 @@ function BeneficiaryOtp({c}) {
     }
     finally{setBusy(false);}
   }
+  if(useAadhaar) return <div className="bis-otp">
+    <BeneficiaryAadhaar c={c}/>
+    <div className="bis-auth-links">
+      <button type="button" onClick={()=>setUseAadhaar(false)}>{c.useMobileInstead}</button>
+    </div>
+    <details className="bis-alternative"><summary>{c.moreSignIn}</summary><AlternativeSignIn label={c.passkeySignIn}/></details>
+  </div>;
   return <div className="bis-otp">
     <p className="bis-login-hint">{c.mobileHint}</p>
     {step==='mobile'
@@ -107,6 +189,9 @@ function BeneficiaryOtp({c}) {
           </div>
         </form>}
     {error&&<p className="error" role="alert">{error}</p>}
+    <div className="bis-auth-links">
+      <button type="button" onClick={()=>setUseAadhaar(true)}>{c.useAadhaarInstead}</button>
+    </div>
     <details className="bis-alternative"><summary>{c.moreSignIn}</summary><AlternativeSignIn label={c.passkeySignIn}/></details>
   </div>;
 }

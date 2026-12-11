@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, CreditCard, FileCheck2, Headphones, Hospital, LayoutGrid, Printer, QrCode, Search, Settings, ShieldCheck, User, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CreditCard, FileCheck2, Headphones, Hospital, LayoutGrid, Printer, QrCode, Search, Settings, ShieldCheck, User, UsersRound, FileText, MessageSquare, Link2 } from 'lucide-react';
 import { supabase } from './integrations/supabase/client';
 import { roles, status } from './copy';
 import { useCopy } from './lang';
@@ -13,6 +13,9 @@ import {
   HospitalSearch, Referrals, ReferralInbox, SecurityAlerts, VerifyCardQr,
   requestStatusLabel, requestKindLabel, ekycStatusLabel, fulfillmentLabel, fmtDate,
 } from './bis-workflows';
+import { ClaimsStatus } from './claims';
+import { Grievance } from './grievance';
+import { AbhaLink } from './abha';
 
 const date = (value) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value));
 
@@ -412,7 +415,7 @@ export function Workspace({ session }) {
   const tabs = [
     ['overview', c.wsOverview, LayoutGrid],
     ...(role && role !== 'auditor' ? [['records', c.wsRecords, UsersRound]] : []),
-    ...(role === 'beneficiary' ? [['cards', c.wsCards, CreditCard], ['hospitals', c.wsHospitals, Hospital]] : []),
+    ...(role === 'beneficiary' ? [['cards', c.wsCards, CreditCard], ['hospitals', c.wsHospitals, Hospital], ['claims', c.claimsTitle, FileText], ['grievance', c.grievanceTitle, MessageSquare], ['abha', c.abhaTitle, Link2]] : []),
     ...(isOperator ? [['op-ekyc', c.wsOpEkyc, FileCheck2]] : []),
     ...(isOperator ? [['verify-qr', c.wsVerifyQr, QrCode], ['monitoring', c.wsMonitoring, ShieldCheck]] : []),
     ...(['isa', 'sha'].includes(role) ? [['review', c.wsReview, FileCheck2], ['card-status', c.wsCardStatus, Search], ...(role === 'sha' ? [['card-actions', c.wsCardActions, ShieldCheck], ['monitoring', c.wsMonitoring, ShieldCheck]] : [])] : []),
@@ -475,6 +478,12 @@ export function Workspace({ session }) {
               <ReferralInbox profile={profile.data} refresh={refresh} />
             ) : tab === 'hospitals' && role === 'beneficiary' ? (
               <HospitalSearch />
+            ) : tab === 'claims' && role === 'beneficiary' ? (
+              <ClaimsStatus embedded />
+            ) : tab === 'grievance' && role === 'beneficiary' ? (
+              <Grievance embedded />
+            ) : tab === 'abha' && role === 'beneficiary' ? (
+              <AbhaLink embedded />
             ) : tab === 'admin' && role === 'admin' ? (
               <Admin {...{ refresh, revision }} />
             ) : tab === 'audit' && ['admin', 'auditor'].includes(role) ? (
