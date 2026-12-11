@@ -14,8 +14,12 @@ import {
   requestStatusLabel, requestKindLabel, ekycStatusLabel, fulfillmentLabel, fmtDate,
 } from './bis-workflows';
 import { ClaimsStatus } from './claims';
+import { ClaimSubmit } from './claim-submit';
 import { Grievance } from './grievance';
+import { GrievanceTrack } from './grievance-track';
 import { AbhaLink } from './abha';
+import { AbhaCreate } from './abha-create';
+import { Enroll } from './enroll';
 
 const date = (value) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value));
 
@@ -415,7 +419,7 @@ export function Workspace({ session }) {
   const tabs = [
     ['overview', c.wsOverview, LayoutGrid],
     ...(role && role !== 'auditor' ? [['records', c.wsRecords, UsersRound]] : []),
-    ...(role === 'beneficiary' ? [['cards', c.wsCards, CreditCard], ['hospitals', c.wsHospitals, Hospital], ['claims', c.claimsTitle, FileText], ['grievance', c.grievanceTitle, MessageSquare], ['abha', c.abhaTitle, Link2]] : []),
+    ...(role === 'beneficiary' ? [['cards', c.wsCards, CreditCard], ['hospitals', c.wsHospitals, Hospital], ['claims', c.claimsTitle, FileText], ['claim-submit', c.claimSubmitTitle, FileText], ['grievance', c.grievanceTitle, MessageSquare], ['grievance-track', c.trackTitle, Search], ['abha', c.abhaTitle, Link2], ['abha-create', c.abhaCreateTitle, Link2], ['enroll', c.enrollTitle, UsersRound]] : []),
     ...(isOperator ? [['op-ekyc', c.wsOpEkyc, FileCheck2]] : []),
     ...(isOperator ? [['verify-qr', c.wsVerifyQr, QrCode], ['monitoring', c.wsMonitoring, ShieldCheck]] : []),
     ...(['isa', 'sha'].includes(role) ? [['review', c.wsReview, FileCheck2], ['card-status', c.wsCardStatus, Search], ...(role === 'sha' ? [['card-actions', c.wsCardActions, ShieldCheck], ['monitoring', c.wsMonitoring, ShieldCheck]] : [])] : []),
@@ -480,10 +484,18 @@ export function Workspace({ session }) {
               <HospitalSearch />
             ) : tab === 'claims' && role === 'beneficiary' ? (
               <ClaimsStatus embedded />
+            ) : tab === 'claim-submit' && role === 'beneficiary' ? (
+              <ClaimSubmit embedded />
             ) : tab === 'grievance' && role === 'beneficiary' ? (
               <Grievance embedded />
+            ) : tab === 'grievance-track' && role === 'beneficiary' ? (
+              <GrievanceTrack embedded />
             ) : tab === 'abha' && role === 'beneficiary' ? (
               <AbhaLink embedded />
+            ) : tab === 'abha-create' && role === 'beneficiary' ? (
+              <AbhaCreate embedded />
+            ) : tab === 'enroll' && role === 'beneficiary' ? (
+              <Enroll embedded />
             ) : tab === 'admin' && role === 'admin' ? (
               <Admin {...{ refresh, revision }} />
             ) : tab === 'audit' && ['admin', 'auditor'].includes(role) ? (
