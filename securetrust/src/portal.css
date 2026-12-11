@@ -11,3 +11,21 @@
 .bis-demo-card a{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-weight:700;color:#174d83;text-decoration:none}
 .bis-demo-card a:hover{text-decoration:underline}
 @media(max-width:850px){.bis-demo-card{display:none}}
+.bis-auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:#eef3f8;border:1px solid #d9e5f2;padding:4px;border-radius:8px;margin-bottom:14px}
+.bis-auth-tabs button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;border:1px solid transparent;padding:6px 8px;border-radius:6px;color:#4a5d72;background:none;font-weight:700;font-size:.84rem}
+.bis-auth-tabs button[aria-selected=true]{background:#fff;border-color:#c9d8e8;color:#153f69;box-shadow:0 1px 2px #24496d14}
+.bis-passkey-callout{text-align:center}
+.bis-passkey-icon{display:grid;place-items:center;width:56px;height:56px;margin:4px auto 10px;border-radius:50%;background:#eaf1fa;color:#174b7c}
+.bis-passkey-callout h3{font-size:1.02rem;color:#153f69;margin:0 0 6px}
+.bis-passkey-callout p{color:#4a5d72;font-size:.86rem;margin:0 0 10px}
+.bis-passkey-badges{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-size:.78rem;font-weight:700;color:#174b7c}
+.bis-passkey-badges span{display:inline-flex;align-items:center;gap:4px}
+.bis-passkey-button{width:100%}
+.bis-fallback{margin-top:14px;padding-top:12px;border-top:1px solid #e0e7ef;text-align:center}
+.bis-fallback .secondary{width:100%;font-size:.85rem;min-height:40px}
+.bis-fallback p{margin:8px 0 0;font-size:.78rem}
+.password-field{position:relative;display:block}
+.password-field input{padding-right:2.75rem}
+.password-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:flex;align-items:center;background:none;border:0;color:#5b7a99;padding:6px}
+.spin{animation:bis-spin 1s linear infinite}
+@keyframes bis-spin{to{transform:rotate(360deg)}}

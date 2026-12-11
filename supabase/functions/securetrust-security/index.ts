@@ -72,7 +72,7 @@ async function eligible(owner: string) {
   const factors = await db.auth.admin.mfa.listFactors({ userId: owner });
   const profile = checked(await db.from('st_profiles').select('role').eq('id', owner).maybeSingle());
   const user = account.data.user;
-  if (account.error || factors.error || !user?.email || !user.email_confirmed_at || profile?.role !== 'beneficiary' || factors.data?.factors.some((f) => f.status === 'verified')) bad('This account cannot use alternative sign-in. Sign in with your password instead.');
+  if (account.error || factors.error || !user?.email || !user.email_confirmed_at || !profile?.role || factors.data?.factors.some((f) => f.status === 'verified')) bad('This account cannot use alternative sign-in. Sign in with your password instead.');
   return user!;
 }
 async function beneficiaryByMobile(mobile: string) {
@@ -124,7 +124,7 @@ async function deliverOtpSms(mobile: string, code: string): Promise<'sms' | 'dem
     return 'demo';
   }
 }
-type OtpPurpose = 'sign_in' | 'card_download' | 'mobile_bind';
+type OtpPurpose = 'sign_in' | 'card_download' | 'mobile_bind' | 'operator';
 async function sendMobileOtp(mobile: string, purpose: OtpPurpose = 'sign_in') {
   const latest = checked(await db.from('st_mobile_otps').select('created_at').eq('mobile', mobile).eq('purpose', purpose).is('consumed_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle());
   if (latest && Date.now() - new Date(latest.created_at).getTime() < 30000) {
@@ -141,14 +141,25 @@ async function verifyMobileOtp(mobile: string, code: unknown, purpose: OtpPurpos
   if (typeof taken !== 'string') bad('The code is incorrect, expired, or already used. Request a new code.');
   return taken;
 }
+async function operatorProfile(identifier: string) {
+  const wanted = identifier.trim().toLowerCase();
+  const byUsername = checked(await db.from('st_profiles').select('id,role,mobile').ilike('username', wanted).maybeSingle());
+  let profile = byUsername;
+  if (!profile) {
+    const listed = await db.auth.admin.listUsers({ page: 1, perPage: 200 });
+    if (listed.error) throw Error('Unable to look up the operator account');
+    const account = listed.data.users.find((u) => u.email?.toLowerCase() === wanted);
+    if (account) profile = checked(await db.from('st_profiles').select('id,role,mobile').eq('id', account.id).maybeSingle());
+  }
+  if (!profile || profile.role === 'beneficiary') bad('This operator account was not found. Check the operator ID and try again.');
+  const account = await db.auth.admin.getUserById(profile.id);
+  if (account.error || !account.data.user?.email || !account.data.user.email_confirmed_at) bad('This operator account cannot sign in.');
+  return { account: account.data.user!, profile: profile! };
+}
 async function cscProfile(identifier: string) {
-  const listed = await db.auth.admin.listUsers({ page: 1, perPage: 200 });
-  if (listed.error) throw Error('Unable to look up the CSC account');
-  const account = listed.data.users.find((u) => u.email?.toLowerCase() === identifier.toLowerCase());
-  if (!account) bad('This CSC account was not found. Check the username and try again.');
-  const profile = checked(await db.from('st_profiles').select('id,role,mobile').eq('id', account!.id).maybeSingle());
-  if (!profile || profile.role !== 'csc') bad('This CSC account was not found. Check the username and try again.');
-  return { account: account!, profile: profile! };
+  const { account, profile } = await operatorProfile(identifier);
+  if (profile.role !== 'csc') bad('This CSC account was not found. Check the username and try again.');
+  return { account, profile };
 }
 async function issueCaptcha() {
   const digits = String(Math.floor(10000 + Math.random() * 90000));
@@ -234,20 +245,53 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     if (error || data.user?.id !== profile.id || !data.session) bad('The CSC password could not be verified.');
     await db.auth.admin.signOut(data.session!.access_token, 'local');
     if (!profile.mobile) bad('This CSC account has no mobile number linked for BIS verification. Link one in Account security.');
-    await sendMobileOtp(profile.mobile, 'sign_in');
+    await sendMobileOtp(profile.mobile, 'operator');
+    const challengeId = await ticket('operator', profile.id, profile.id);
     const captcha = await issueCaptcha();
-    return { step: 'otp', ticket: captcha.ticket, digits: captcha.digits, mobile: `+91 ${profile.mobile.slice(2)}` };
+    return { step: 'otp', ticket: challengeId, captchaTicket: captcha.ticket, digits: captcha.digits, mobile: `+91 ${profile.mobile.slice(2)}` };
   }
   if (action === 'csc_otp') {
     await limit('public:csc_otp', 60);
     await verifyCaptcha(body.captchaTicket, body.captcha);
-    const identifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
-    if (!identifier || identifier.length > 48) bad('Enter the CSC username.');
-    const { account, profile } = await cscProfile(identifier);
-    if (!profile.mobile) bad('This CSC account has no mobile number linked for BIS verification.');
-    await verifyMobileOtp(profile.mobile, body.code, 'sign_in');
+    const ownerId = await take(body.ticket, 'operator');
+    const profile = checked(await db.from('st_profiles').select('id,role,mobile').eq('id', ownerId).maybeSingle());
+    if (!profile || profile.role !== 'csc' || !profile.mobile) bad('This CSC sign-in session expired. Start again.');
+    await verifyMobileOtp(profile.mobile, body.code, 'operator');
+    const account = await db.auth.admin.getUserById(profile.id);
+    if (account.error || !account.data.user?.email) bad('This CSC account cannot sign in.');
     await audit(profile.id, 'csc_signed_in');
-    return issueSession(account, ctx);
+    return issueSession(account.data.user!, ctx);
+  }
+  if (action === 'operator_password') {
+    await limit('public:operator_password', 60);
+    await verifyCaptcha(body.captchaTicket, body.captcha);
+    const identifier = typeof body.identifier === 'string' ? body.identifier.trim() : '';
+    if (!identifier || identifier.length > 64) bad('Enter your operator ID, username, or official email.');
+    const { account, profile } = await operatorProfile(identifier);
+    if (typeof body.password !== 'string' || !body.password) bad('Enter your password.');
+    const { data, error } = await auth().auth.signInWithPassword({ email: account.email!, password: body.password });
+    if (error || data.user?.id !== profile.id || !data.session) bad('The operator password could not be verified. Check your operator ID and password.');
+    await db.auth.admin.signOut(data.session!.access_token, 'local');
+    if (!profile.mobile) {
+      await audit(profile.id, 'operator_signed_in');
+      return issueSession(account, ctx);
+    }
+    await sendMobileOtp(profile.mobile, 'operator');
+    const challengeId = await ticket('operator', profile.id, profile.id);
+    const captcha = await issueCaptcha();
+    return { step: 'otp', ticket: challengeId, captchaTicket: captcha.ticket, digits: captcha.digits, mobile: `+91 ${profile.mobile.slice(2)}` };
+  }
+  if (action === 'operator_otp') {
+    await limit('public:operator_otp', 60);
+    await verifyCaptcha(body.captchaTicket, body.captcha);
+    const ownerId = await take(body.ticket, 'operator');
+    const profile = checked(await db.from('st_profiles').select('id,role,mobile').eq('id', ownerId).maybeSingle());
+    if (!profile || profile.role === 'beneficiary' || !profile.mobile) bad('This operator sign-in session expired. Start again.');
+    await verifyMobileOtp(profile.mobile, body.code, 'operator');
+    const account = await db.auth.admin.getUserById(profile.id);
+    if (account.error || !account.data.user?.email) bad('This operator account cannot sign in.');
+    await audit(profile.id, 'operator_signed_in');
+    return issueSession(account.data.user!, ctx);
   }
   if (action === 'authenticate_options') {
     await limit('public:auth_options', 250);

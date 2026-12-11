@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Auth } from '@supabase/auth-ui-react';
 import { ThemeSupa } from '@supabase/auth-ui-shared';
-import { LockKeyhole, RefreshCcw, Smartphone, IdCard } from 'lucide-react';
+import { LockKeyhole, RefreshCcw, Smartphone, IdCard, Fingerprint, Eye, EyeOff, ShieldCheck, Loader2 } from 'lucide-react';
 import { supabase } from './integrations/supabase/client';
 import { AlternativeSignIn } from './account-security';
 import { acceptSession, security, securityError } from './security-api';
+import { startAuthentication } from '@simplewebauthn/browser';
 import { authError } from './session';
 
 const appearance={theme:ThemeSupa,style:{message:{overflowWrap:'anywhere'}},variables:{default:{colors:{brand:'#194b80',brandAccent:'#10385f',inputBorder:'#cdd5df',inputBorderFocus:'#21578e',inputText:'#1c2c42',messageText:'#273b51'},radii:{borderRadiusButton:'4px',inputBorderRadius:'4px'},space:{buttonPadding:'10px 14px',inputPadding:'10px 12px'}}}};
@@ -200,9 +201,11 @@ function CscSignIn({c}) {
   const [identifier,setIdentifier]=useState('');
   const [step,setStep]=useState('username');
   const [password,setPassword]=useState('');
+  const [showPassword,setShowPassword]=useState(false);
   const [code,setCode]=useState('');
   const [captcha,setCaptcha]=useState(null);
   const [captchaAnswer,setCaptchaAnswer]=useState('');
+  const [challengeTicket,setChallengeTicket]=useState('');
   const [mobile,setMobile]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -213,7 +216,7 @@ function CscSignIn({c}) {
   }
   useEffect(()=>{ refreshCaptcha(); },[]);
   function reset() {
-    setStep('username');setPassword('');setCode('');setMobile('');setError('');setMessage('');setCaptchaAnswer('');
+    setStep('username');setPassword('');setCode('');setMobile('');setError('');setMessage('');setCaptchaAnswer('');setChallengeTicket('');
     refreshCaptcha();
   }
   async function start(event) {
@@ -229,7 +232,8 @@ function CscSignIn({c}) {
     event.preventDefault();setBusy(true);setError('');setMessage('');
     try {
       const result=await security('csc_password',{identifier:identifier.trim(),password,captchaTicket:captcha?.ticket,captcha:captchaAnswer});
-      setCaptcha({ticket:result.ticket,digits:result.digits});setCaptchaAnswer('');
+      setChallengeTicket(result.ticket||'');
+      setCaptcha({ticket:result.captchaTicket,digits:result.digits});setCaptchaAnswer('');
       setMobile(result.mobile||'');setPassword('');setCode('');
       setStep('otp');setMessage(c.cscStep2);
     } catch(e){ setError(securityError(e)); await refreshCaptcha(); }
@@ -238,7 +242,7 @@ function CscSignIn({c}) {
   async function submitOtp(event) {
     event.preventDefault();setBusy(true);setError('');setMessage('');
     try {
-      const tokens=await security('csc_otp',{identifier:identifier.trim(),code,captchaTicket:captcha?.ticket,captcha:captchaAnswer});
+      const tokens=await security('csc_otp',{ticket:challengeTicket,code,captchaTicket:captcha?.ticket,captcha:captchaAnswer});
       await acceptSession(tokens);
     } catch(e){ setError(securityError(e)); await refreshCaptcha(); }
     finally{setBusy(false);}
@@ -251,7 +255,7 @@ function CscSignIn({c}) {
     </form>}
     {step==='password'&&<form className="stack" onSubmit={submitPassword}>
       <p className="step-label" role="status">{c.cscStep1}</p>
-      <label>{c.cscPassword}<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>
+      <label>{c.cscPassword}<span className="password-field"><input type={showPassword?'text':'password'} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/><button type="button" className="password-toggle" aria-label={showPassword?c.hidePassword:c.showPassword} onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
       <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
       <button className="primary" disabled={busy||!/^\d{5}$/.test(captchaAnswer)||!password}>{busy?'Checking…':c.cscContinue}</button>
       <button type="button" className="secondary" disabled={busy} onClick={reset}>{c.cscBack}</button>
@@ -266,6 +270,100 @@ function CscSignIn({c}) {
     </form>}
     {message&&step==='username'&&<p role="status">{message}</p>}
     {error&&<p className="error" role="alert">{error}</p>}
+  </div>;
+}
+
+function OperatorLogin({c}) {
+  const [tab,setTab]=useState('passkey');
+  const [identifier,setIdentifier]=useState('');
+  const [password,setPassword]=useState('');
+  const [showPassword,setShowPassword]=useState(false);
+  const [stateCode,setStateCode]=useState('MH');
+  const [captcha,setCaptcha]=useState(null);
+  const [captchaAnswer,setCaptchaAnswer]=useState('');
+  const [challengeTicket,setChallengeTicket]=useState('');
+  const [code,setCode]=useState('');
+  const [mobile,setMobile]=useState('');
+  const [step,setStep]=useState('credentials');
+  const [busy,setBusy]=useState(false);
+  const [passkeyBusy,setPasskeyBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [message,setMessage]=useState('');
+  const passkeySupported=typeof window!=='undefined'&&Boolean(window.PublicKeyCredential);
+  async function refreshCaptcha() {
+    try { setCaptcha(await security('captcha_issue')); setCaptchaAnswer(''); }
+    catch(e){ setError(securityError(e)); }
+  }
+  useEffect(()=>{ if(tab==='password') refreshCaptcha(); },[tab]);
+  function switchTab(next) {
+    setTab(next);setError('');setMessage('');setStep('credentials');setCode('');setChallengeTicket('');setMobile('');
+  }
+  function reset() {
+    setStep('credentials');setPassword('');setCode('');setChallengeTicket('');setMobile('');setError('');setMessage('');setCaptchaAnswer('');
+    refreshCaptcha();
+  }
+  async function signInWithPasskey() {
+    setError('');setMessage('');setPasskeyBusy(true);
+    try {
+      if(!window.PublicKeyCredential) throw Error(c.passkeyUnavailable);
+      const {options,ticket}=await security('authenticate_options');
+      const response=await startAuthentication({optionsJSON:options});
+      await acceptSession(await security('authenticate_finish',{ticket,response}));
+    } catch(e){ setError(securityError(e)); }
+    finally{setPasskeyBusy(false);}
+  }
+  async function submitPassword(event) {
+    event.preventDefault();setBusy(true);setError('');setMessage('');
+    try {
+      const result=await security('operator_password',{identifier:identifier.trim(),password,captchaTicket:captcha?.ticket,captcha:captchaAnswer});
+      if(result?.access_token){ await acceptSession(result); return; }
+      setChallengeTicket(result.ticket||'');
+      setCaptcha({ticket:result.captchaTicket,digits:result.digits});setCaptchaAnswer('');
+      setMobile(result.mobile||'');setPassword('');setCode('');
+      setStep('otp');setMessage(c.operatorOtpStep);
+    } catch(e){ setError(securityError(e)); await refreshCaptcha(); }
+    finally{setBusy(false);}
+  }
+  async function submitOtp(event) {
+    event.preventDefault();setBusy(true);setError('');setMessage('');
+    try {
+      const tokens=await security('operator_otp',{ticket:challengeTicket,code,captchaTicket:captcha?.ticket,captcha:captchaAnswer});
+      await acceptSession(tokens);
+    } catch(e){ setError(securityError(e)); await refreshCaptcha(); }
+    finally{setBusy(false);}
+  }
+  return <div className="bis-operator">
+    <div className="bis-auth-tabs" role="tablist" aria-label={c.operatorSignInMethod}>
+      <button type="button" role="tab" aria-selected={tab==='passkey'} className={tab==='passkey'?'active':''} onClick={()=>switchTab('passkey')}><Fingerprint size={17}/><span>{c.operatorPasskeyTab}</span></button>
+      <button type="button" role="tab" aria-selected={tab==='password'} className={tab==='password'?'active':''} onClick={()=>switchTab('password')}><LockKeyhole size={17}/><span>{c.operatorPasswordTab}</span></button>
+    </div>
+    {error&&<p className="error" role="alert">{error}</p>}
+    {tab==='passkey'&&<div className="bis-passkey-callout">
+      <div className="bis-passkey-icon"><Fingerprint size={28}/></div>
+      <h3>{c.operatorPasskeyTitle}</h3>
+      <p>{c.operatorPasskeyText}</p>
+      <p className="bis-passkey-badges"><span><ShieldCheck size={14}/>{c.operatorPasskeyBadge1}</span><span aria-hidden="true">•</span><span><LockKeyhole size={14}/>{c.operatorPasskeyBadge2}</span></p>
+      <button type="button" className="primary bis-passkey-button" onClick={signInWithPasskey} disabled={passkeyBusy||!passkeySupported}>{passkeyBusy?<><Loader2 size={18} className="spin"/>{c.passkeyVerifying}</>:<><Fingerprint size={18}/>{c.operatorPasskeyButton}</>}</button>
+      {!passkeySupported&&<p className="muted">{c.passkeyUnavailable}</p>}
+      <div className="bis-fallback"><button type="button" className="secondary" onClick={()=>switchTab('password')}>{c.operatorUsePassword}</button><p className="muted">{c.operatorFallbackNote}</p></div>
+    </div>}
+    {tab==='password'&&step==='credentials'&&<form className="stack" onSubmit={submitPassword}>
+      <label>{c.operatorIdLabel}<input type="text" autoComplete="username" maxLength={64} placeholder={c.operatorIdPlaceholder} value={identifier} onChange={e=>setIdentifier(e.target.value)} required/><span className="field-note">{c.operatorIdHint}</span></label>
+      <label>{c.operatorPasswordLabel}<span className="password-field"><input type={showPassword?'text':'password'} autoComplete="current-password" placeholder={c.operatorPasswordPlaceholder} value={password} onChange={e=>setPassword(e.target.value)} required/><button type="button" className="password-toggle" aria-label={showPassword?c.hidePassword:c.showPassword} onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
+      <label>{c.operatorStateLabel}<select value={stateCode} onChange={e=>setStateCode(e.target.value)} disabled={busy}>{[['MH',c.stateMH],['UP',c.stateUP],['GJ',c.stateGJ],['DL',c.stateDL],['KA',c.stateKA],['TN',c.stateTN]].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+      <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
+      <button className="primary" disabled={busy||!identifier.trim()||!password||!/^\d{5}$/.test(captchaAnswer)}>{busy?<><Loader2 size={16} className="spin"/>{c.operatorAuthenticating}</>:c.operatorSignInButton}</button>
+      <div className="bis-fallback"><button type="button" className="secondary" onClick={()=>switchTab('passkey')}>{c.operatorUsePasskey}</button><p className="muted">{c.operatorFallbackNote}</p></div>
+    </form>}
+    {tab==='password'&&step==='otp'&&<form className="stack" onSubmit={submitOtp}>
+      <p className="step-label" role="status">{c.operatorOtpStep}</p>
+      {message&&<p role="status">{message}</p>}
+      {mobile&&<p className="muted">{c.cscOtpSentTo.replace('{mobile}',mobile)}</p>}
+      <OtpBoxes label={c.otpLabel} value={code} onChange={setCode} disabled={busy}/>
+      <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
+      <button className="primary" disabled={busy||code.length<6||!/^\d{5}$/.test(captchaAnswer)}>{busy?'Verifying…':c.cscVerifyOtp}</button>
+      <button type="button" className="secondary" disabled={busy} onClick={reset}>{c.cscBack}</button>
+    </form>}
   </div>;
 }
 
@@ -298,14 +396,13 @@ export function PortalLogin({c}) {
         : csc
           ? <><CscSignIn c={c}/><div className="bis-auth-links"><button type="button" onClick={()=>setCsc(false)}>{c.backToLogin}</button></div></>
           : <>
-            <p className="bis-login-hint">{c.operatorHint}</p>
-            <Auth key={`operator:${view}`} view={view} supabaseClient={supabase} appearance={appearance} theme="light" providers={[]} showLinks={false} redirectTo={callbackUrl()} localization={localization}/>
+            <OperatorLogin c={c}/>
             <div className="bis-auth-links">
               <button type="button" onClick={()=>{setView(registration?'sign_in':'sign_up');setFeedback('');}}>{registration?c.backToLogin:c.createAccount}</button>
               {!registration&&<a href="/reset-password">{c.forgotPassword}</a>}
               {!registration&&<button type="button" onClick={()=>setCsc(true)}>{c.cscSignIn}</button>}
             </div>
-            {registration&&<details className="bis-confirmation"><summary>{c.resendPrompt}</summary><form className="stack" onSubmit={resend}><label>{c.emailLabel}<input name="email" type="email" required autoComplete="email"/></label><button className="secondary" disabled={sending}>{sending?'Sending…':c.resendLink}</button></form><p role="status">{feedback}</p></details>}
+            {registration&&<><p className="bis-login-hint">{c.registrationHint}</p><Auth key={`operator:${view}`} view={view} supabaseClient={supabase} appearance={appearance} theme="light" providers={[]} showLinks={false} redirectTo={callbackUrl()} localization={localization}/><details className="bis-confirmation"><summary>{c.resendPrompt}</summary><form className="stack" onSubmit={resend}><label>{c.emailLabel}<input name="email" type="email" required autoComplete="email"/></label><button className="secondary" disabled={sending}>{sending?'Sending…':c.resendLink}</button></form><p role="status">{feedback}</p></details></>}
           </>}
     </div>
   </section>;
