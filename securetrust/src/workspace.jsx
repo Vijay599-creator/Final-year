@@ -120,13 +120,13 @@ function Detail({ id, role, profile, back, refresh, revision }) {
   const operatorVerified = Boolean(profile?.ekyc_verified_at);
   async function addMember() {
     if (!newName || !newRel) return;
-    await act('member_add', id, JSON.stringify({ full_name: newName, relationship: newRel, gender: newGender || null, birth_year: newBirthYear ? Number(newBirthYear) : null }));
-    setNewName(''); setNewRel(''); setNewGender(''); setNewBirthYear('');
+    const result = await act('member_add', id, JSON.stringify({ full_name: newName, relationship: newRel, gender: newGender || null, birth_year: newBirthYear ? Number(newBirthYear) : null }));
+    if (result) { setNewName(''); setNewRel(''); setNewGender(''); setNewBirthYear(''); }
   }
   async function saveMember(member) {
     if (!editName || !editRel) return;
-    await act('member_edit', id, JSON.stringify({ id: member.id, full_name: editName, relationship: editRel }));
-    setEditId(null); setEditName(''); setEditRel('');
+    const result = await act('member_edit', id, JSON.stringify({ id: member.id, full_name: editName, relationship: editRel }));
+    if (result) { setEditId(null); setEditName(''); setEditRel(''); }
   }
   async function removeMember(member) {
     if (!confirm(c.detailRemoveConfirm)) return;
@@ -420,7 +420,7 @@ export function Workspace({ session }) {
     ['overview', c.wsOverview, LayoutGrid],
     ...(role && role !== 'auditor' ? [['records', c.wsRecords, UsersRound]] : []),
     ...(role === 'beneficiary' ? [['cards', c.wsCards, CreditCard], ['hospitals', c.wsHospitals, Hospital], ['claims', c.claimsTitle, FileText], ['claim-submit', c.claimSubmitTitle, FileText], ['grievance', c.grievanceTitle, MessageSquare], ['grievance-track', c.trackTitle, Search], ['abha', c.abhaTitle, Link2], ['abha-create', c.abhaCreateTitle, Link2], ['enroll', c.enrollTitle, UsersRound]] : []),
-    ...(isOperator ? [['op-ekyc', c.wsOpEkyc, FileCheck2]] : []),
+    ...(['hospital', 'csc'].includes(role) ? [['op-ekyc', c.wsOpEkyc, FileCheck2]] : []),
     ...(isOperator ? [['verify-qr', c.wsVerifyQr, QrCode], ['monitoring', c.wsMonitoring, ShieldCheck]] : []),
     ...(['isa', 'sha'].includes(role) ? [['review', c.wsReview, FileCheck2], ['card-status', c.wsCardStatus, Search], ...(role === 'sha' ? [['card-actions', c.wsCardActions, ShieldCheck], ['monitoring', c.wsMonitoring, ShieldCheck]] : [])] : []),
     ...(role === 'agency' ? [['agency', c.wsAgency, Printer]] : []),
@@ -452,7 +452,7 @@ export function Workspace({ session }) {
                 <span className="pill">{c.wsTestEnv}</span>
                 <h2>{c.wsWelcome}</h2>
                 <p>{c.wsSignedInAs} {role === 'beneficiary' ? c.wsBeneficiaryOtp : session.user.email}</p>
-                {isOperator && !operatorVerified && <p className="field-note">{c.wsCompleteOpEkyc}</p>}
+                {['hospital', 'csc'].includes(role) && !operatorVerified && <p className="field-note">{c.wsCompleteOpEkyc}</p>}
                 <div className="actions">
                   {tabs.slice(1, 4).map(([key, label]) => <button className="secondary" key={key} onClick={() => go(key)}>{label}<ArrowRight size={16} /></button>)}
                 </div>
@@ -464,7 +464,7 @@ export function Workspace({ session }) {
                   {role === 'admin' && <p className="muted reference">{c.wsRecordId.replace('{id}', selected)}</p>}
                 </>
               ) : <Records role={role} cardOnly={tab === 'cards'} onOpen={setSelected} {...{ refresh, revision }} />
-            ) : tab === 'op-ekyc' && isOperator ? (
+            ) : tab === 'op-ekyc' && ['hospital', 'csc'].includes(role) ? (
               <OperatorEkycTab profile={profile.data} refresh={refresh} />
             ) : tab === 'review' && ['isa', 'sha'].includes(role) ? (
               selectedRequest ? <CaseReview requestId={selectedRequest} role={role} back={() => setSelectedRequest(null)} refresh={refresh} /> : <ReviewWorklist role={role} onOpen={setSelectedRequest} refresh={refresh} />

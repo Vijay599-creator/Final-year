@@ -1155,7 +1155,7 @@ export function CardDelivery({ beneficiary, card, role, back, refresh }) {
           <strong>{card.status === 'deactivated' ? c.cardInactive : fulfillmentLabel[card.fulfillment_status]}</strong>
         </div>
         <dl className="review-metadata">
-          <div><dt>{c.deliveryReceiver}</dt><dd>{beneficiary.reference}</dd></div>
+          <div><dt>{c.deliveryReceiver}</dt><dd>{beneficiary.full_name}</dd></div>
           {card.agent_name && <div><dt>{c.deliveryReceiver}</dt><dd>{card.agent_name} · {card.agent_contact}</dd></div>}
           {card.delivered_at && <div><dt>{c.deliveryDone}</dt><dd>{fmtDate(card.delivered_at)}</dd></div>}
         </dl>
