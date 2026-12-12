@@ -255,13 +255,17 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
     setBusy(true); setError('');
     try {
       const result = await security('card_download', { card: card.id, code });
-      if (!result?.ok) throw new Error(c.downloadMismatch);
+      if (!result?.ok || !result.card) throw new Error(c.downloadMismatch);
+      // Render ONLY from the server payload returned after OTP verification.
+      // Page props are never used for the PDF body, so the download cannot
+      // be produced without the server-side OTP check.
+      const serverCard = result.card;
       const { jsPDF } = await import('jspdf');
       const doc = new jsPDF();
       doc.setTextColor('#153f69'); doc.setFontSize(22); doc.text('PM-JAY SecureTrust', 20, 25);
       doc.setFontSize(14); doc.text('TEST CARD - NOT PROOF OF COVERAGE', 20, 37);
       doc.setTextColor('#202925'); doc.setFontSize(11);
-      doc.text([beneficiary.full_name, `${beneficiary.district}, ${beneficiary.state}`, beneficiary.reference, `Card ID: ${card.id}`, `Expires: ${new Date(card.expires_at).toISOString().slice(0, 10)}`, 'Independent demonstration. Not a government service.'], 20, 56);
+      doc.text([serverCard.full_name, `${serverCard.district}, ${serverCard.state}`, serverCard.reference, `Card ID: ${serverCard.id}`, `Expires: ${new Date(serverCard.expires_at).toISOString().slice(0, 10)}`, 'Independent demonstration. Not a government service.'], 20, 56);
       if (qr) doc.addImage(qr.image, 'PNG', 18, 95, 42, 42);
       doc.save(`securetrust-test-${card.id}.pdf`);
       setChallenge(null); setCode('');

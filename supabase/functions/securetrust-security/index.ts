@@ -391,7 +391,26 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
       p_hash: await otpHash(mobile, body.code, 'card_download', binding),
     }));
     if (!receipt) bad('Invalid or expired card code. Request a new code.');
-    return { ok: true };
+    // OTP verified and receipt recorded server-side. Only now release the
+    // card payload the PDF is rendered from — the client must not be able
+    // to produce a download without this round-trip.
+    const payload = checked(await caller.from('st_cards')
+      .select('id,expires_at,beneficiary_id,st_beneficiaries(full_name,reference,district,state)')
+      .eq('id', card!.id).single());
+    const ben = (payload as any).st_beneficiaries;
+    if (!ben) bad('Card details unavailable.');
+    return {
+      ok: true,
+      receipt,
+      card: {
+        id: payload.id,
+        expires_at: payload.expires_at,
+        full_name: ben.full_name,
+        reference: ben.reference,
+        district: ben.district,
+        state: ben.state,
+      },
+    };
   }
   if (role !== 'beneficiary' && !['status','face_run','face_clear'].includes(action)) {
     throw new RequestError(403, 'Only beneficiaries can manage alternative sign-in.');

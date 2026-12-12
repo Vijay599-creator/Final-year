@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, CreditCard, Download, QrCode, ShieldCheck, ShieldAlert } from 'lucide-react';
-import QRCode from 'qrcode';
+import { Camera, QrCode, ShieldCheck, ShieldAlert } from 'lucide-react';
 import jsQR from 'jsqr';
 import { supabase } from './integrations/supabase/client';
 import { useCopy } from './lang';
@@ -63,19 +62,8 @@ export function Verify() {
   return <main className="wrap inner-page narrow" id="main"><p className="section-label"><span/>{c.verifyTitle}</p><h1>{c.verifyTitle}</h1><section className="panel"><div className="feature-icon tint-2"><QrCode size={23}/></div><p>{c.verifyIntro}</p><p className="muted">{c.verifyNote}</p>{cameraError&&<p role="alert" className="error">{cameraError}</p>}<div className="actions"><button type="button" className="secondary" disabled={pending} onClick={()=>{if(!cameraOn){setResult('');setCameraError('');}setCameraOn(!cameraOn);}}><Camera size={16}/>{cameraOn?c.verifyQrStop:c.verifyQrScan}</button></div>{cameraOn&&<video ref={videoRef} playsInline muted aria-label={c.verifyQrTitle} className="camera-preview qr-scanner-preview"/>}<form className="stack" onSubmit={e=>{e.preventDefault();void check(input);}}><label>{c.verifyLabel}<input value={input} onChange={e=>setInput(e.target.value)} maxLength={500} required autoComplete="off" spellCheck={false} placeholder={c.verifyPlaceholder}/></label><button className="primary" disabled={pending}>{pending?c.verifyChecking:c.verifyButton}<ShieldCheck size={17}/></button></form><div role="status" aria-live="polite">{result&&<div className={`verification-result ${result==='valid_test'?'valid':''}`}><Icon size={23}/><div><strong>{statuses[result][0]}</strong><p>{statuses[result][1]}</p></div></div>}</div></section></main>;
 }
 
-export function CardTools({beneficiary,card}) {
-  const c=useCopy();
-  const [qr,setQR]=useState(null);const [pending,setPending]=useState(false);const [error,setError]=useState('');
-  const inactive=card.revoked_at?c.cardToolsRevoked:new Date(card.expires_at)<=new Date()?c.cardToolsExpired:'';
-  async function generate() {
-    setPending(true);setError('');
-    try{const {data,error}=await supabase.rpc('st_card_token',{card:card.id});if(error||typeof data!=='string')throw Error();const url=new URL('/verify',location.origin);url.hash=data;setQR({href:url.href,image:await QRCode.toDataURL(url.href,{width:340,margin:3,errorCorrectionLevel:'M'})});}
-    catch{setError(c.cardToolsQrError);}finally{setPending(false);}
-  }
-  async function pdf() {
-    setPending(true);setError('');
-    try{const {jsPDF}=await import('jspdf');const doc=new jsPDF();doc.setTextColor('#12483c');doc.setFontSize(22);doc.text('PM-JAY SecureTrust',20,25);doc.setFontSize(14);doc.text('TEST CARD - NOT PROOF OF COVERAGE',20,37);doc.setTextColor('#202925');doc.setFontSize(11);doc.text([beneficiary.full_name,`${beneficiary.district}, ${beneficiary.state}`,beneficiary.reference,`Expires: ${new Date(card.expires_at).toISOString().slice(0,10)}`,'Independent demonstration. Not a government service.'],20,56);if(qr)doc.addImage(qr.image,'PNG',18,90,42,42);doc.save(`securetrust-test-${card.id}.pdf`);}
-    catch{setError(c.cardToolsPdfError);}finally{setPending(false);}
-  }
-  return <div className="card-tools"><details><summary><CreditCard size={17}/> {c.cardToolsPreview}</summary><div className="test-card"><small>SECURETRUST · TEST CARD</small><strong>{beneficiary.full_name}</strong><span>{beneficiary.state} · {inactive||c.cardToolsActive}</span><span>{c.cardToolsNotProof}</span></div></details><p className="muted">{c.cardToolsIssued}</p>{!inactive&&<div className="actions"><button className="secondary" disabled={pending} onClick={generate}><QrCode size={16}/> {c.cardToolsGenerate}</button><button className="secondary" disabled={pending} onClick={pdf}><Download size={16}/> {c.cardToolsDownload}</button></div>}{qr&&!inactive&&<div className="qr"><img src={qr.image} width="170" height="170" alt={c.cardToolsQrAlt}/><a href={qr.href} target="_blank" rel="noopener noreferrer">{c.cardToolsOpenVerify}</a></div>}{error&&<p className="error" role="alert">{error}</p>}</div>;
-}
+// CardTools was removed: it rendered the card PDF client-side from props
+// with no OTP check, bypassing the server-enforced download flow in
+// bis-workflows.jsx (CardDownload). All card downloads must go through
+// security('card_download'), which verifies the OTP server-side and
+// returns the payload only after verification.
