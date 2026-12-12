@@ -34,6 +34,59 @@ const normalizeMobile = (value: unknown): string | null => {
   if (/^\d{10}$/.test(digits)) return `91${digits}`;
   return null;
 };
+// Aadhaar numbers are never stored in plaintext. We keep only a peppered
+// SHA-256 hash (pepper from server env, never shipped to the browser) and
+// validate the Verhoeff checksum before any lookup. Synthetic demo data only.
+const normalizeAadhaar = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const digits = value.replace(/[\s-]/g, '');
+  return /^\d{12}$/.test(digits) ? digits : null;
+};
+const VERHOEFF_D = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
+  [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
+  [3, 4, 0, 1, 2, 8, 9, 5, 6, 7],
+  [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
+  [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
+  [6, 5, 9, 8, 7, 1, 0, 4, 3, 2],
+  [7, 6, 5, 9, 8, 2, 1, 0, 4, 3],
+  [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
+  [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+];
+const VERHOEFF_P = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  [1, 5, 7, 6, 2, 8, 3, 0, 9, 4],
+  [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
+  [8, 9, 1, 6, 0, 4, 3, 5, 2, 7],
+  [9, 4, 5, 3, 1, 2, 6, 8, 7, 0],
+  [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
+  [2, 7, 9, 3, 8, 5, 6, 4, 1, 0],
+  [0, 3, 4, 6, 2, 1, 7, 5, 8, 9],
+];
+function verhoeffValid(digits: string): boolean {
+  let c = 0;
+  for (let i = 0; i < digits.length; i++) {
+    const digit = Number(digits[digits.length - 1 - i]);
+    c = VERHOEFF_D[c][VERHOEFF_P[i % 8][digit]];
+  }
+  return c === 0;
+}
+async function aadhaarHash(digits: string): Promise<string> {
+  // Dedicated AADHAAR_PEPPER preferred; fall back to the service-role key,
+  // which also never leaves the server. Changing the pepper later would
+  // invalidate existing hashes, so set it before first use in production.
+  const pepper = Deno.env.get('AADHAAR_PEPPER') ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+  if (!pepper) throw new RequestError(503, 'Aadhaar sign-in is not configured on this portal.');
+  return hex(await crypto.subtle.digest('SHA-256', enc.encode(`securetrust-aadhaar-v1:${pepper}:${digits}`)));
+}
+async function beneficiaryByAadhaarHash(hash: string) {
+  const profile = checked(await db.from('st_profiles').select('id,role,mobile').eq('aadhaar_hash', hash).maybeSingle());
+  if (!profile || profile.role !== 'beneficiary') return null;
+  const account = await db.auth.admin.getUserById(profile.id);
+  if (account.error || !account.data.user?.email || !account.data.user.email_confirmed_at) return null;
+  return { user: account.data.user, mobile: profile.mobile as string | null };
+}
 
 class RequestError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 function bad(message = 'The security proof could not be verified.') { throw new RequestError(400, message); }
@@ -124,7 +177,7 @@ async function deliverOtpSms(mobile: string, code: string): Promise<'sms'> {
     throw new RequestError(503, 'Unable to send the SMS code. Please try again later.');
   }
 }
-type OtpPurpose = 'abha' | 'sign_in' | 'card_download' | 'mobile_bind' | 'operator';
+type OtpPurpose = 'abha' | 'sign_in' | 'card_download' | 'mobile_bind' | 'operator' | 'aadhaar';
 async function sendMobileOtp(mobile: string, purpose: OtpPurpose = 'sign_in', binding = '') {
   const latest = checked(await db.from('st_mobile_otps').select('created_at').eq('mobile', mobile).eq('purpose', purpose).is('consumed_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle());
   if (latest && Date.now() - new Date(latest.created_at).getTime() < 30000) {
@@ -253,6 +306,30 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     const user = await ensureBeneficiary(mobile);
     await audit(user.id, 'mobile_otp_signed_in');
     return issueSession(user, ctx);
+  }
+  if (action === 'aadhaar_otp_send') {
+    await limit('public:aadhaar_otp_send', 60);
+    const aadhaar = normalizeAadhaar(body.aadhaar);
+    if (!aadhaar || !verhoeffValid(aadhaar)) bad('Please enter a valid 12-digit Aadhaar number.');
+    await verifyCaptcha(body.captchaTicket, body.captcha);
+    const found = await beneficiaryByAadhaarHash(await aadhaarHash(aadhaar));
+    if (!found) bad('No beneficiary record found for this Aadhaar number.');
+    if (!found!.mobile) bad('No mobile number linked to this beneficiary. Please sign in with mobile OTP instead.');
+    await limit(`mobile:${found!.mobile}`, 5);
+    const sent = await sendMobileOtp(found!.mobile!, 'aadhaar', found!.user.id);
+    await audit(found!.user.id, 'aadhaar_otp_sent');
+    return { ok: true, delivered: sent.delivered, mobileHint: `+91 ••••••${found!.mobile!.slice(-4)}` };
+  }
+  if (action === 'aadhaar_otp_verify') {
+    await limit('public:aadhaar_otp_verify', 120);
+    const aadhaar = normalizeAadhaar(body.aadhaar);
+    if (!aadhaar || !verhoeffValid(aadhaar)) bad('Please enter a valid 12-digit Aadhaar number.');
+    const found = await beneficiaryByAadhaarHash(await aadhaarHash(aadhaar));
+    if (!found || !found.mobile) bad('No beneficiary record found for this Aadhaar number.');
+    await limit(`mobile:${found!.mobile}`, 10);
+    await verifyMobileOtp(found!.mobile!, body.code, 'aadhaar', found!.user.id);
+    await audit(found!.user.id, 'aadhaar_signed_in');
+    return issueSession(found!.user, ctx);
   }
   if (action === 'csc_start') {
     await limit('public:csc_start', 60);
@@ -432,8 +509,8 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
   if (action === 'status') {
     const keys = checked(await db.from('st_passkeys').select('id,label,created_at,used_at').eq('owner_id', user.id).is('revoked_at', null).order('created_at', { ascending: false }));
     const kit = checked(await db.from('st_recovery_kits').select('id,threshold,share_count,attempts,expires_at,revoked_at,consumed_at').eq('owner_id', user.id).maybeSingle());
-    const profile = checked(await db.from('st_profiles').select('mobile').eq('id', user.id).maybeSingle());
-    return { keys, kit, synthetic, mobile: profile?.mobile ?? null };
+    const profile = checked(await db.from('st_profiles').select('mobile,aadhaar_hash').eq('id', user.id).maybeSingle());
+    return { keys, kit, synthetic, mobile: profile?.mobile ?? null, aadhaarLinked: Boolean(profile?.aadhaar_hash) };
   }
   if (action === 'mobile_bind_send') {
     const mobile = normalizeMobile(body.mobile);
@@ -456,6 +533,25 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     await requireOtpProof(user, body.mobile, body.code);
     checked(await db.from('st_profiles').update({ mobile: null }).eq('id', user.id).eq('role', 'beneficiary').select('id').single());
     await audit(user.id, 'mobile_unlinked');
+    return { ok: true };
+  }
+  if (action === 'aadhaar_link_send' || action === 'aadhaar_link') {
+    if (role !== 'beneficiary') bad('Only beneficiaries can link an Aadhaar number.');
+    const profile = checked(await db.from('st_profiles').select('mobile,aadhaar_hash').eq('id', user.id).maybeSingle());
+    if (!profile?.mobile) bad('Link a mobile number first, then link your Aadhaar number.');
+    await limit(`aadhaar-link:${user.id}`, 5);
+    if (action === 'aadhaar_link_send') {
+      await sendMobileOtp(profile.mobile, 'aadhaar', user.id);
+      return { ok: true, mobileHint: `+91 ••••••${profile.mobile.slice(-4)}` };
+    }
+    const aadhaar = normalizeAadhaar(body.aadhaar);
+    if (!aadhaar || !verhoeffValid(aadhaar)) bad('Please enter a valid 12-digit Aadhaar number.');
+    await verifyMobileOtp(profile.mobile, body.code, 'aadhaar', user.id);
+    const hash = await aadhaarHash(aadhaar);
+    const owner = checked(await db.from('st_profiles').select('id').eq('aadhaar_hash', hash).maybeSingle());
+    if (owner && owner.id !== user.id) bad('This Aadhaar number is already linked to another account.');
+    checked(await db.from('st_profiles').update({ aadhaar_hash: hash }).eq('id', user.id).eq('role', 'beneficiary').select('id').single());
+    await audit(user.id, 'aadhaar_linked');
     return { ok: true };
   }
   if (action === 'register_options' || action === 'recovery_create') await eligible(user.id);
