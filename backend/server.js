@@ -132,6 +132,8 @@ if (unified) {
 }
 app.use('/api/audit', auditRoutes);
 app.use('/api/recovery', recoveryRoutes);
+app.use('/api/blockchain', require('./routes/blockchain'));
+app.use('/api/documents', require('./routes/documents'));
 
 // 6. Production Static Asset Serving (Frontend SPA)
 if (process.env.BIS_BACKEND_PORT) {

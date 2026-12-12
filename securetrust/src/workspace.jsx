@@ -20,6 +20,8 @@ import { GrievanceTrack } from './grievance-track';
 import { AbhaLink } from './abha';
 import { AbhaCreate } from './abha-create';
 import { Enroll } from './enroll';
+import { DocumentVault } from './document-vault';
+import { FaceVerification } from './face-verification';
 
 const date = (value) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value));
 
@@ -421,7 +423,7 @@ export function Workspace({ session }) {
   const tabs = [
     ['overview', c.wsOverview, LayoutGrid],
     ...(role && role !== 'auditor' ? [['records', c.wsRecords, UsersRound]] : []),
-    ...(role === 'beneficiary' ? [['cards', c.wsCards, CreditCard], ['hospitals', c.wsHospitals, Hospital], ['claims', c.claimsTitle, FileText], ['claim-submit', c.claimSubmitTitle, FileText], ['grievance', c.grievanceTitle, MessageSquare], ['grievance-track', c.trackTitle, Search], ['abha', c.abhaTitle, Link2], ['abha-create', c.abhaCreateTitle, Link2], ['enroll', c.enrollTitle, UsersRound]] : []),
+    ...(role === 'beneficiary' ? [['cards', c.wsCards, CreditCard], ['hospitals', c.wsHospitals, Hospital], ['claims', c.claimsTitle, FileText], ['claim-submit', c.claimSubmitTitle, FileText], ['grievance', c.grievanceTitle, MessageSquare], ['grievance-track', c.trackTitle, Search], ['abha', c.abhaTitle, Link2], ['abha-create', c.abhaCreateTitle, Link2], ['enroll', c.enrollTitle, UsersRound], ['document-vault', c.documentVaultTitle, FileText], ['face-verification', c.faceVerificationTitle, ShieldCheck]] : []),
     ...(['hospital', 'csc'].includes(role) ? [['op-ekyc', c.wsOpEkyc, FileCheck2]] : []),
     ...(isOperator ? [['verify-qr', c.wsVerifyQr, QrCode], ['monitoring', c.wsMonitoring, ShieldCheck]] : []),
     ...(['isa', 'sha'].includes(role) ? [['review', c.wsReview, FileCheck2], ['card-status', c.wsCardStatus, Search], ...(role === 'sha' ? [['card-actions', c.wsCardActions, ShieldCheck], ['monitoring', c.wsMonitoring, ShieldCheck]] : [])] : []),
@@ -498,6 +500,10 @@ export function Workspace({ session }) {
               <AbhaCreate embedded />
             ) : tab === 'enroll' && role === 'beneficiary' ? (
               <Enroll embedded />
+            ) : tab === 'document-vault' && role === 'beneficiary' ? (
+              <DocumentVault session={session} />
+            ) : tab === 'face-verification' && role === 'beneficiary' ? (
+              <FaceVerification session={session} />
             ) : tab === 'admin' && role === 'admin' ? (
               <Admin {...{ refresh, revision }} />
             ) : tab === 'audit' && ['admin', 'auditor'].includes(role) ? (

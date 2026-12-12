@@ -1,0 +1,61 @@
+{
+  "name": "securetrust-fabric-network",
+  "version": "1.0.0",
+  "client": {
+    "organization": "StOrg",
+    "connection": {
+      "timeout": {
+        "peer": {
+          "endorser": "300"
+        },
+        "orderer": "300"
+      }
+    }
+  },
+  "organizations": {
+    "StOrg": {
+      "mspid": "StOrgMSP",
+      "peers": [
+        "peer0.st.org",
+        "peer1.st.org"
+      ],
+      "certificateAuthorities": [
+        "ca.st.org"
+      ]
+    }
+  },
+  "peers": {
+    "peer0.st.org": {
+      "url": "grpcs://localhost:7051",
+      "tlsCACerts": {
+        "pem": "${PEER0_TLS_CA_CERT}"
+      },
+      "grpcOptions": {
+        "ssl-target-name-override": "peer0.st.org",
+        "hostnameOverride": "peer0.st.org"
+      }
+    },
+    "peer1.st.org": {
+      "url": "grpcs://localhost:8051",
+      "tlsCACerts": {
+        "pem": "${PEER1_TLS_CA_CERT}"
+      },
+      "grpcOptions": {
+        "ssl-target-name-override": "peer1.st.org",
+        "hostnameOverride": "peer1.st.org"
+      }
+    }
+  },
+  "certificateAuthorities": {
+    "ca.st.org": {
+      "url": "https://localhost:7054",
+      "caName": "ca.st.org",
+      "tlsCACerts": {
+        "pem": "${CA_TLS_CA_CERT}"
+      },
+      "httpOptions": {
+        "verify": false
+      }
+    }
+  }
+}
