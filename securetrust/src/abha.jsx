@@ -78,7 +78,7 @@ export function AbhaLink({ embedded = false }) {
         return;
       }
 
-      await security('mobile_otp_send', { mobile: profile.mobile, purpose: 'card_download' });
+      await security('abha_send', { mobile: profile.mobile });
       setOtpSent(true);
       setNotice(c.abhaOtpSent);
     } catch (e) {
@@ -110,7 +110,7 @@ export function AbhaLink({ embedded = false }) {
         return;
       }
 
-      await security('mobile_otp_verify', { mobile: profile.mobile, code: otpCode, purpose: 'card_download' });
+      await security('abha_verify', { mobile: profile.mobile, code: otpCode });
 
       const { data, error: err } = await supabase
         .from('st_abha_links')

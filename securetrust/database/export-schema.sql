@@ -1,6 +1,11 @@
 -- Catalog-only export. This query does not modify its source database.
 -- Feed the unaligned, tuples-only query result to the external migration system.
 SET search_path = pg_catalog;
+DO $$ BEGIN
+ IF has_any_column_privilege('anon','public.st_beneficiaries','SELECT') THEN
+   RAISE EXCEPTION 'Release blocked: anonymous beneficiary access';
+ END IF;
+END $$;
 WITH tables AS (
  SELECT c.oid, c.relname, c.relacl, c.relowner, c.relrowsecurity, c.relforcerowsecurity
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -38,6 +43,12 @@ WITH tables AS (
  UNION ALL
  SELECT 43,f.name||r.rolname,format('GRANT EXECUTE ON FUNCTION %s TO %I;',f.name,r.rolname)
  FROM funcs f CROSS JOIN LATERAL aclexplode(coalesce(f.proacl,acldefault('f',f.proowner))) a JOIN pg_roles r ON r.oid=a.grantee WHERE r.rolname IN ('anon','authenticated','service_role') AND a.privilege_type='EXECUTE'
+ UNION ALL
+ SELECT 44,t.relname||col.attname||r.rolname||a.privilege_type,
+ format('GRANT %s (%I) ON TABLE public.%I TO %I;',a.privilege_type,col.attname,t.relname,r.rolname)
+ FROM tables t JOIN pg_attribute col ON col.attrelid=t.oid
+ CROSS JOIN LATERAL aclexplode(col.attacl) a JOIN pg_roles r ON r.oid=a.grantee
+ WHERE col.attnum>0 AND NOT col.attisdropped AND r.rolname IN ('authenticated','service_role')
  UNION ALL
  SELECT 45,p.polname,format('CREATE POLICY %I ON public.%I AS %s FOR %s TO %s%s%s;',p.polname,t.relname,CASE WHEN p.polpermissive THEN 'PERMISSIVE' ELSE 'RESTRICTIVE' END,CASE p.polcmd WHEN 'r' THEN 'SELECT' WHEN 'a' THEN 'INSERT' WHEN 'w' THEN 'UPDATE' WHEN 'd' THEN 'DELETE' ELSE 'ALL' END,(SELECT string_agg(CASE WHEN oid=0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(oid)) END,', ' ORDER BY oid) FROM unnest(p.polroles) AS role_list(oid)),coalesce(' USING ('||pg_get_expr(p.polqual,p.polrelid)||')',''),coalesce(' WITH CHECK ('||pg_get_expr(p.polwithcheck,p.polrelid)||')',''))
  FROM tables t JOIN pg_policy p ON p.polrelid=t.oid

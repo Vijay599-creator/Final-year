@@ -25,7 +25,8 @@ const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replac
 const decode = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const hex = (value: ArrayBuffer) => Array.from(new Uint8Array(value), (v) => v.toString(16).padStart(2, '0')).join('');
 const proof = async (id: string, secret: Uint8Array) => hex(await crypto.subtle.digest('SHA-256', enc.encode(`securetrust-recovery-v1:${id}:${encode(secret)}`)));
-const otpHash = async (mobile: string, code: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(`securetrust-mobile-otp-v1:${mobile}:${code}`)));
+const otpHash = async (mobile: string, code: string, purpose: OtpPurpose, binding = '') =>
+  hex(await crypto.subtle.digest('SHA-256', enc.encode(JSON.stringify([purpose, mobile, binding, code]))));
 const normalizeMobile = (value: unknown): string | null => {
   if (typeof value !== 'string') return null;
   const digits = value.replace(/[\s()-]/g, '').replace(/^\+/, '');
@@ -67,12 +68,12 @@ async function take(id: unknown, purpose: string, actor: string | null = null) {
   if (typeof challenge !== 'string') throw new RequestError(400, 'The challenge expired or was already used. Start again.');
   return challenge;
 }
-async function eligible(owner: string) {
+async function eligible(owner: string, staff = false) {
   const account = await db.auth.admin.getUserById(owner);
   const factors = await db.auth.admin.mfa.listFactors({ userId: owner });
   const profile = checked(await db.from('st_profiles').select('role').eq('id', owner).maybeSingle());
   const user = account.data.user;
-  if (account.error || factors.error || !user?.email || !user.email_confirmed_at || !profile?.role || factors.data?.factors.some((f) => f.status === 'verified')) bad('This account cannot use alternative sign-in. Sign in with your password instead.');
+  if (account.error || factors.error || !user?.email || !user.email_confirmed_at || !profile?.role || (staff ? profile.role === 'beneficiary' : profile.role !== 'beneficiary') || factors.data?.factors.some((f) => f.status === 'verified')) bad('This account cannot use alternative sign-in. Sign in with your password instead.');
   return user!;
 }
 async function beneficiaryByMobile(mobile: string) {
@@ -123,14 +124,14 @@ async function deliverOtpSms(mobile: string, code: string): Promise<'sms'> {
     throw new RequestError(503, 'Unable to send the SMS code. Please try again later.');
   }
 }
-type OtpPurpose = 'sign_in' | 'card_download' | 'mobile_bind' | 'operator';
-async function sendMobileOtp(mobile: string, purpose: OtpPurpose = 'sign_in') {
+type OtpPurpose = 'abha' | 'sign_in' | 'card_download' | 'mobile_bind' | 'operator';
+async function sendMobileOtp(mobile: string, purpose: OtpPurpose = 'sign_in', binding = '') {
   const latest = checked(await db.from('st_mobile_otps').select('created_at').eq('mobile', mobile).eq('purpose', purpose).is('consumed_at', null).order('created_at', { ascending: false }).limit(1).maybeSingle());
   if (latest && Date.now() - new Date(latest.created_at).getTime() < 30000) {
     throw new RequestError(429, 'Please wait 30 seconds before requesting another code.');
   }
   const code = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
-  const row = checked(await db.from('st_mobile_otps').insert({ mobile, purpose, code_hash: await otpHash(mobile, code) }).select('id').single());
+  const row = checked(await db.from('st_mobile_otps').insert({ mobile, purpose, code_hash: await otpHash(mobile, code, purpose, binding) }).select('id').single());
   try {
     const delivered = await deliverOtpSms(mobile, code);
     return { ok: true, delivered, otpId: row!.id };
@@ -139,23 +140,23 @@ async function sendMobileOtp(mobile: string, purpose: OtpPurpose = 'sign_in') {
     throw error;
   }
 }
-async function verifyMobileOtp(mobile: string, code: unknown, purpose: OtpPurpose = 'sign_in') {
+async function verifyMobileOtp(mobile: string, code: unknown, purpose: OtpPurpose = 'sign_in', binding = '') {
   if (typeof code !== 'string' || !/^\d{6}$/.test(code)) bad('Enter the 6-digit code sent to your mobile.');
-  const taken = checked(await db.rpc('st_mobile_otp_take', { p_mobile: mobile, p_hash: await otpHash(mobile, code), p_purpose: purpose }));
+  const taken = checked(await db.rpc('st_mobile_otp_take', { p_mobile: mobile, p_hash: await otpHash(mobile, code, purpose, binding), p_purpose: purpose }));
   if (typeof taken !== 'string') bad('The code is incorrect, expired, or already used. Request a new code.');
   return taken;
 }
 async function operatorProfile(identifier: string) {
   const wanted = identifier.trim().toLowerCase();
   const pattern = wanted.replace(/[\\%_]/g, '\\$&');
-  let profile = checked(await db.from('st_profiles').select('id,role,mobile').ilike('username', pattern).maybeSingle());
+  let profile = checked(await db.from('st_profiles').select('id,role,mobile,access_version').ilike('username', pattern).maybeSingle());
   if (!profile && wanted.includes('@')) {
     for (let page = 1; ; page++) {
       const listed = await db.auth.admin.listUsers({ page, perPage: 200 });
       if (listed.error) throw Error('Unable to look up the operator account');
       const account = listed.data.users.find((u) => u.email?.toLowerCase() === wanted);
       if (account) {
-        profile = checked(await db.from('st_profiles').select('id,role,mobile').eq('id', account.id).maybeSingle());
+        profile = checked(await db.from('st_profiles').select('id,role,mobile,access_version').eq('id', account.id).maybeSingle());
         break;
       }
       if (listed.data.users.length < 200) break;
@@ -188,7 +189,14 @@ async function requireOtpProof(user: User, mobile: unknown, code: unknown) {
   if (!profile || profile.mobile !== normalized) bad('Verify the mobile number linked to this account.');
   await verifyMobileOtp(normalized, code, 'mobile_bind');
 }
-async function issueSession(user: User, ctx: OriginCtx) {
+// Only called with Auth-issued tokens or after getUser(token) succeeds.
+function sessionId(token: string): string {
+  const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+  const id = JSON.parse(atob(payload)).session_id;
+  if (typeof id !== 'string' || !uuid.test(id)) bad();
+  return id;
+}
+async function issueSession(user: User, ctx: OriginCtx, staffVersion?: string) {
   // Generate an Auth token for this verified identity without sending mail or exposing the link.
   const email = user.email!;
   const link = await db.auth.admin.generateLink({ type: 'magiclink', email, options: { redirectTo: new URL('/auth/callback', ctx.origin).href } });
@@ -196,6 +204,11 @@ async function issueSession(user: User, ctx: OriginCtx) {
   const result = await auth().auth.verifyOtp({ token_hash: link.data.properties.hashed_token, type: 'magiclink' });
   const session = result.data.session;
   if (result.error || result.data.user?.id !== user.id || !session) bad();
+  if (staffVersion) {
+    checked(await db.from('st_staff_sessions').insert({
+      actor: user.id, session_id: sessionId(session!.access_token), version: staffVersion,
+    }));
+  }
   return { access_token: session!.access_token, refresh_token: session!.refresh_token };
 }
 async function readBody(req: Request) {
@@ -219,18 +232,17 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     const mobile = normalizeMobile(body.mobile);
     if (!mobile) bad('Enter a valid Indian mobile number.');
     await limit(`mobile:${mobile}`, 5);
-    const purpose: OtpPurpose = body.purpose === 'card_download' ? 'card_download' : 'sign_in';
-    if (purpose === 'sign_in') await verifyCaptcha(body.captchaTicket, body.captcha);
-    return sendMobileOtp(mobile, purpose);
+    if (body.purpose && body.purpose !== 'sign_in') bad();
+    await verifyCaptcha(body.captchaTicket, body.captcha);
+    return sendMobileOtp(mobile);
   }
   if (action === 'mobile_otp_verify') {
     await limit('public:mobile_otp_verify', 120);
     const mobile = normalizeMobile(body.mobile);
     if (!mobile) bad('Enter a valid Indian mobile number.');
     await limit(`mobile:${mobile}`, 10);
-    const purpose: OtpPurpose = body.purpose === 'card_download' ? 'card_download' : 'sign_in';
-    await verifyMobileOtp(mobile, body.code, purpose);
-    if (purpose === 'card_download') return { ok: true };
+    if (body.purpose && body.purpose !== 'sign_in') bad();
+    await verifyMobileOtp(mobile, body.code);
     const user = await ensureBeneficiary(mobile);
     await audit(user.id, 'mobile_otp_signed_in');
     return issueSession(user, ctx);
@@ -255,10 +267,10 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     if (error || data.user?.id !== profile.id || !data.session) bad('The CSC password could not be verified.');
     const revoked = await db.auth.admin.signOut(data.session!.access_token, 'local');
     if (revoked.error) throw Error('Unable to close proof session');
-    await eligible(profile.id);
+    await eligible(profile.id, true);
     if (!profile.mobile) bad('This CSC account has no mobile number linked for BIS verification. Ask your administrator to link one.');
     const otp = await sendMobileOtp(profile.mobile, 'operator');
-    const challengeId = await ticket('operator', JSON.stringify({ owner: profile.id, mobile: profile.mobile, otpId: otp.otpId }), null, 10);
+    const challengeId = await ticket('operator', JSON.stringify({ owner: profile.id, version: profile.access_version, mobile: profile.mobile, otpId: otp.otpId }), null, 10);
     const captcha = await issueCaptcha(10);
     return { step: 'otp', ticket: challengeId, captchaTicket: captcha.ticket, digits: captcha.digits, mobile: `+91 ••••••${profile.mobile.slice(-4)}` };
   }
@@ -273,13 +285,10 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     if (error || data.user?.id !== profile.id || !data.session) bad('The operator password could not be verified. Check your operator ID and password.');
     const revoked = await db.auth.admin.signOut(data.session!.access_token, 'local');
     if (revoked.error) throw Error('Unable to close proof session');
-    await eligible(profile.id);
-    if (!profile.mobile) {
-      await audit(profile.id, 'operator_signed_in');
-      return issueSession(account, ctx);
-    }
+    await eligible(profile.id, true);
+    if (!profile.mobile) bad('Ask your administrator to link a mobile number before signing in.');
     const otp = await sendMobileOtp(profile.mobile, 'operator');
-    const challengeId = await ticket('operator', JSON.stringify({ owner: profile.id, mobile: profile.mobile, otpId: otp.otpId }), null, 10);
+    const challengeId = await ticket('operator', JSON.stringify({ owner: profile.id, version: profile.access_version, mobile: profile.mobile, otpId: otp.otpId }), null, 10);
     const captcha = await issueCaptcha(10);
     return { step: 'otp', ticket: challengeId, captchaTicket: captcha.ticket, digits: captcha.digits, mobile: `+91 ••••••${profile.mobile.slice(-4)}` };
   }
@@ -287,13 +296,14 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     await limit(`public:${action}`, 60);
     await verifyCaptcha(body.captchaTicket, body.captcha);
     const proof = JSON.parse(await take(body.ticket, 'operator'));
-    const profile = checked(await db.from('st_profiles').select('id,role,mobile').eq('id', proof.owner).maybeSingle());
+    const profile = checked(await db.from('st_profiles').select('id,role,mobile,access_version').eq('id', proof.owner).maybeSingle());
     if (!profile || profile.role === 'beneficiary' || (action === 'csc_otp' && profile.role !== 'csc') || !profile.mobile || profile.mobile !== proof.mobile) bad('This operator sign-in session expired. Start again.');
     const otpId = await verifyMobileOtp(profile.mobile, body.code, 'operator');
     if (otpId !== proof.otpId) bad('The code belongs to a different sign-in attempt. Start again.');
-    const account = await eligible(profile.id);
+    if (!proof.version || proof.version !== profile.access_version) bad();
+    const account = await eligible(profile.id, true);
     await audit(profile.id, action === 'csc_otp' ? 'csc_signed_in' : 'operator_signed_in');
-    return issueSession(account, ctx);
+    return issueSession(account, ctx, proof.version);
   }
   if (action === 'authenticate_options') {
     await limit('public:auth_options', 250);
@@ -342,6 +352,51 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
   }
   const user = await principal(req);
   await limit(`user:${user.id}`, 25);
+  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    auth: authOptions, global: { headers: { Authorization: req.headers.get('Authorization')! } },
+  });
+  const role = checked(await caller.rpc('st_role'));
+  if (!role) throw new RequestError(403, 'Complete operator sign-in again.');
+  if (action === 'abha_send' || action === 'abha_verify') {
+    const mobile = normalizeMobile(body.mobile);
+    if (!mobile || role !== 'beneficiary') bad();
+    await limit(`abha:${mobile}:${action}`, 5);
+    if (action === 'abha_send') return sendMobileOtp(mobile!, 'abha', user.id);
+    await verifyMobileOtp(mobile!, body.code, 'abha', user.id);
+    return { ok: true };
+  }
+  if (action === 'abha_send' || action === 'abha_verify') {
+    const mobile = normalizeMobile(body.mobile);
+    if (!mobile || role !== 'beneficiary') bad();
+    await limit(`abha:${mobile}:${action}`, 5);
+    if (action === 'abha_send') return sendMobileOtp(mobile!, 'abha', user.id);
+    await verifyMobileOtp(mobile!, body.code, 'abha', user.id);
+    return { ok: true };
+  }
+  if (action === 'card_send' || action === 'card_download') {
+    if (typeof body.card !== 'string' || !uuid.test(body.card)) bad();
+    const card = checked(await caller.from('st_cards').select('id').eq('id', body.card).eq('status', 'active').is('revoked_at', null).gt('expires_at', new Date().toISOString()).maybeSingle());
+    if (!card) bad('Active card not found.');
+    const { mobile } = checked(await caller.from('st_profiles').select('mobile').eq('id', user.id).single());
+    if (!mobile) bad('A linked mobile number is required.');
+    const session = sessionId(req.headers.get('Authorization')!.slice(7));
+    const binding = [user.id, session, card!.id].join(':');
+    await limit(`card:${user.id}:${action}`, 5);
+    if (action === 'card_send') {
+      await sendMobileOtp(mobile, 'card_download', binding);
+      return { ok: true };
+    }
+    if (typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) bad();
+    const receipt = checked(await db.rpc('st_card_download', {
+      p_actor: user.id, p_session: session, p_card: card!.id,
+      p_hash: await otpHash(mobile, body.code, 'card_download', binding),
+    }));
+    if (!receipt) bad('Invalid or expired card code. Request a new code.');
+    return { ok: true };
+  }
+  if (role !== 'beneficiary' && !['status','face_run','face_clear'].includes(action)) {
+    throw new RequestError(403, 'Only beneficiaries can manage alternative sign-in.');
+  }
   if (action === 'face_run' || action === 'face_clear') {
     if (action === 'face_clear') {
       checked(await db.from('st_face_trials').delete().eq('owner_id', user.id));
@@ -375,13 +430,13 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     await verifyMobileOtp(mobile, body.code, 'mobile_bind');
     const owner = checked(await db.from('st_profiles').select('id').eq('mobile', mobile).maybeSingle());
     if (owner && owner.id !== user.id) bad('This mobile number is already linked to another account.');
-    checked(await db.from('st_profiles').update({ mobile }).eq('id', user.id));
+    checked(await db.from('st_profiles').update({ mobile }).eq('id', user.id).eq('role', 'beneficiary').select('id').single());
     await audit(user.id, 'mobile_linked');
     return { ok: true, mobile };
   }
   if (action === 'mobile_unbind') {
     await requireOtpProof(user, body.mobile, body.code);
-    checked(await db.from('st_profiles').update({ mobile: null }).eq('id', user.id));
+    checked(await db.from('st_profiles').update({ mobile: null }).eq('id', user.id).eq('role', 'beneficiary').select('id').single());
     await audit(user.id, 'mobile_unlinked');
     return { ok: true };
   }

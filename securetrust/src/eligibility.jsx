@@ -17,7 +17,6 @@ export function EligibilityCheck() {
     ['FAMILY_ID', c.eligFamilyId, 'ST-…'],
     ['NAME', c.eligName, c.eligPlaceholder],
     ['STATE_ID', c.eligStateId, c.eligPlaceholder],
-    ['MOBILE', c.eligMobile, '+91 98765 43210'],
   ];
 
   async function search(event) {
@@ -27,11 +26,13 @@ export function EligibilityCheck() {
     setLoading(true);
 
     try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error(c.eligError);
       let q = supabase
         .from('st_beneficiaries')
-        .select('id, reference, full_name, state, district, scheme, sub_scheme, locality_type, locality, state_id, created_at, st_cards(id, status, issued_at, expires_at)')
-        .order('created_at', { ascending: false })
-        .limit(20);
+        .select('id, reference, full_name, state, district, scheme, sub_scheme, st_cards(id, status, issued_at, expires_at)')
+        .eq('owner_id', user.id)
+        .limit(1);
 
       const needle = input.trim().replace(/[%_\\]/g, '');
 
@@ -41,9 +42,6 @@ export function EligibilityCheck() {
         q = q.ilike('full_name', `%${needle}%`);
       } else if (criterion === 'STATE_ID') {
         q = q.ilike('state_id', `%${needle}%`);
-      } else if (criterion === 'MOBILE') {
-        const digits = needle.replace(/\D/g, '');
-        q = q.or(`state_id.ilike.%${digits}%,reference.ilike.%${digits}%`);
       }
 
       if (state) q = q.eq('state', state);
@@ -76,8 +74,8 @@ export function EligibilityCheck() {
           <label>
             {c.eligSearchValue}
             <input
-              type={criterion === 'MOBILE' ? 'tel' : 'text'}
-              inputMode={criterion === 'MOBILE' ? 'tel' : 'text'}
+              type="text"
+              inputMode="text"
               autoComplete="off"
               spellCheck={false}
               placeholder={criteria.find(c => c[0] === criterion)[2]}
@@ -117,8 +115,6 @@ export function EligibilityCheck() {
                     <small>{b.reference}</small>
                   </div>
                   <p>{b.district}, {b.state} · {b.scheme} · {b.sub_scheme}</p>
-                  {b.locality && <p className="muted">{b.locality_type} · {b.locality}</p>}
-                  {b.state_id && <p className="muted">{c.eligStateIdLabel} {b.state_id}</p>}
                 </div>
                 <div className="eligibility-badge">
                   <ShieldCheck size={16} />

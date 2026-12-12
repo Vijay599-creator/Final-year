@@ -111,7 +111,6 @@ export function ClaimSubmit({ embedded = false, onSubmitted }) {
           admission_date: admissionDate || null,
           discharge_date: dischargeDate || null,
           amount_claimed: amt,
-          status: 'submitted',
           claim_reference: reference,
           remarks: remarks.trim() || null,
         })

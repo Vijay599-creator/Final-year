@@ -89,7 +89,7 @@ export function AbhaCreate({ embedded = false, onCreated }) {
     setError('');
     setNotice('');
     try {
-      await security('mobile_otp_send', { mobile: `+91${digits}`, purpose: 'card_download' });
+      await security('abha_send', { mobile: `+91${digits}` });
       setOtpSent(true);
       setNotice(c.abhaCreateOtpSent);
     } catch (e) {
@@ -110,7 +110,7 @@ export function AbhaCreate({ embedded = false, onCreated }) {
     setError('');
     setNotice('');
     try {
-      await security('mobile_otp_verify', { mobile: `+91${digits}`, code: otpCode, purpose: 'card_download' });
+      await security('abha_verify', { mobile: `+91${digits}`, code: otpCode });
 
       const demoId = makeDemoAbhaId();
       const { data, error: err } = await supabase

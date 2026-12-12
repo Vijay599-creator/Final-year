@@ -412,7 +412,9 @@ export function Workspace({ session }) {
   const [revision, setRevision] = useState(0);
   const refresh = () => setRevision(v => v + 1);
   const profile = useRows(() => supabase.from('st_profiles').select('id,role,active_role,assigned_roles,ekyc_verified_at,hospital_id,mobile').eq('id', session.user.id).single(), [session.user.id, revision]);
-  const role = profile.data?.active_role || profile.data?.role;
+  const permission = useRows(() => supabase.rpc('st_role'), [session.access_token, revision]);
+  const role = permission.data;
+  if (!permission.loading && !role) return <main className="wrap inner-page"><p role="alert">Sign out and complete sign-in again. Staff access requires mobile verification.</p></main>;
   const [title, description] = roles[role] || [c.wsTitle, ''];
   const isOperator = staffRoles.includes(role);
   const operatorVerified = Boolean(profile.data?.ekyc_verified_at);
@@ -438,7 +440,7 @@ export function Workspace({ session }) {
         <p className="section-label"><span />{c.wsLabel}</p>
         <h1>{title}</h1>
         <p className="muted">{description}</p>
-        <RoleSwitch profile={profile.data} refresh={refresh} />
+        {role && <RoleSwitch profile={profile.data} refresh={refresh} />}
       </div>
       {!role ? <Feedback state={profile} /> : (
         <div className="workspace">

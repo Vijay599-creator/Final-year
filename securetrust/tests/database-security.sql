@@ -4,6 +4,11 @@ DECLARE actor uuid:=gen_random_uuid(); outsider uuid:=gen_random_uuid(); t uuid:
 BEGIN
  BEGIN
  INSERT INTO auth.users(id,email) VALUES(actor,actor||'@securetrust-test.invalid'),(outsider,outsider||'@securetrust-test.invalid');
+ IF has_any_column_privilege('anon','public.st_beneficiaries','SELECT') OR has_function_privilege('anon','public.st_track_grievance(uuid)','EXECUTE') THEN RAISE EXCEPTION 'Private records exposed'; END IF;
+ IF EXISTS (SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('st_mobile_otp_take','st_card_download') AND (has_function_privilege('anon',oid,'EXECUTE') OR has_function_privilege('authenticated',oid,'EXECUTE'))) THEN RAISE EXCEPTION 'Server-only execution exposed'; END IF;
+ IF has_column_privilege('authenticated','public.st_claims','amount_approved','INSERT,UPDATE') OR has_column_privilege('authenticated','public.st_grievances','resolution','INSERT,UPDATE') OR has_column_privilege('authenticated','public.st_referrals','created_by','INSERT,UPDATE') THEN RAISE EXCEPTION 'Reserved writes exposed'; END IF;
+ INSERT INTO public.st_mobile_otps(mobile,code_hash) VALUES('919000000000',test_proof);
+ IF public.st_mobile_otp_take('919000000000',NULL,'sign_in') IS NOT NULL OR public.st_mobile_otp_take('919000000000','invalid','sign_in') IS NOT NULL OR EXISTS(SELECT FROM public.st_mobile_otps WHERE mobile='919000000000' AND (attempts<>0 OR consumed_at IS NOT NULL)) THEN RAISE EXCEPTION 'Malformed proof mutated state'; END IF;
  INSERT INTO public.st_security_challenges(id,kind,owner_id,challenge,expires_at) VALUES(t,'register',actor,'test-live',now()+interval '1 min'),(e,'authenticate',NULL,'test-expired',now()-interval '1 min');
  INSERT INTO public.st_recovery_kits(id,owner_id,proof,threshold,share_count) VALUES(good,actor,test_proof,2,3);
  INSERT INTO public.st_face_trials(owner_id,consent_version,outcome) VALUES(actor,'no-upload-v1','synthetic_fail');

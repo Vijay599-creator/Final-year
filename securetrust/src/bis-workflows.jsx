@@ -244,14 +244,8 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
   async function start() {
     setBusy(true); setError(''); setNotice(''); setCode('');
     try {
-      const mobile = beneficiary.owner_mobile || null;
-      if (mobile) {
-        await security('mobile_otp_send', { mobile });
-        setChallenge({ mobile, demo: false });
-      } else {
-        const demoCode = String(Math.floor(100000 + Math.random() * 900000));
-        setChallenge({ mobile: null, demoCode });
-      }
+      await security('card_send', { card: card.id });
+      setChallenge({ card: card.id });
     } catch (e) { setError(securityError(e)); }
     finally { setBusy(false); }
   }
@@ -260,13 +254,8 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
     if (!challenge || busy) return;
     setBusy(true); setError('');
     try {
-      if (challenge.mobile) {
-        await security('mobile_otp_verify', { mobile: challenge.mobile, code, purpose: 'card_download' });
-      } else if (code !== challenge.demoCode) {
-        throw new Error(c.downloadMismatch);
-      }
-      const { error: rpcError } = await supabase.rpc('st_card_download', { p_card: card.id });
-      if (rpcError) throw rpcError;
+      const result = await security('card_download', { card: card.id, code });
+      if (!result?.ok) throw new Error(c.downloadMismatch);
       const { jsPDF } = await import('jspdf');
       const doc = new jsPDF();
       doc.setTextColor('#153f69'); doc.setFontSize(22); doc.text('PM-JAY SecureTrust', 20, 25);
@@ -333,8 +322,7 @@ export function CardDownload({ beneficiary, card, role, refresh }) {
           {challenge && (
             <form className="stack" onSubmit={download}>
               <label>{c.downloadCodeLabel}<input value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="off" maxLength={6} required /></label>
-              {challenge.demoCode && <p className="field-note">{c.cardDownloadDemoNote} <strong>{challenge.demoCode}</strong></p>}
-              {challenge.mobile && <p className="field-note">{c.cardDownloadNote}</p>}
+              <p className="field-note">{c.cardDownloadNote}</p>
               <button className="primary" disabled={busy || !/^\d{6}$/.test(code)}><Download size={16} /> {c.downloadCard}</button>
             </form>
           )}
@@ -512,7 +500,6 @@ export function OperatorEkyc({ profile, refresh }) {
           {challenge && (
             <form className="stack" onSubmit={verify}>
               <label>{c.operatorEkycOtp}<input value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} autoComplete="off" inputMode="numeric" maxLength={6} required /></label>
-              <p className="field-note">{c.cardDownloadDemoNote} <strong>{challenge.demoCode}</strong></p>
               <button className="primary" disabled={busy || pending || !/^\d{6}$/.test(code)}>{c.operatorEkycSubmit}</button>
             </form>
           )}
@@ -1178,13 +1165,11 @@ export function CardDelivery({ beneficiary, card, role, back, refresh }) {
                   {proof.demoCode ? (
                     <>
                       <label>{c.operatorEkycOtp}<input value={receiverCode} onChange={e => setReceiverCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="off" maxLength={6} required /></label>
-                      <p className="field-note">{c.cardDownloadDemoNote} <strong>{proof.demoCode}</strong></p>
                     </>
                   ) : (
                     <label className="check-field"><input type="checkbox" checked={confirmSample} onChange={e => setConfirmSample(e.target.checked)} /> {c.ekycConfirm}</label>
                   )}
                   <label>{c.deliveryStaff}<input value={staffCode} onChange={e => setStaffCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="off" maxLength={6} required /></label>
-                  <p className="field-note">{c.cardDownloadDemoNote} <strong>{proof.staffCode}</strong></p>
                   <button className="primary" disabled={busy || pending || !ready}><ShieldCheck size={16} /> {c.deliveryConfirm}</button>
                 </form>
               )}
@@ -1281,13 +1266,11 @@ export function FamilyAddition({ beneficiary, role, back, refresh }) {
               {proof.demoCode ? (
                 <>
                   <label>{c.operatorEkycIdentity}<input value={identityCode} onChange={e => setIdentityCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="off" maxLength={6} required /></label>
-                  <p className="field-note">{c.cardDownloadDemoNote} <strong>{proof.demoCode}</strong></p>
                 </>
               ) : (
                 <label className="check-field"><input type="checkbox" checked={confirmSample} onChange={e => setConfirmSample(e.target.checked)} /> {c.familyVerifyIdentity}</label>
               )}
               <label>{c.operatorEkycOtp}<input value={operatorCode} onChange={e => setOperatorCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="off" maxLength={6} required /></label>
-              <p className="field-note">{c.cardDownloadDemoNote} <strong>{proof.operatorCode}</strong></p>
               <button className="primary" disabled={pending || !proofReady}>{c.familyVerifyOperator}</button>
             </form>
           )}
@@ -1395,13 +1378,11 @@ export function IdentityLink({ beneficiary, member, back, refresh }) {
               {proof.demoCode ? (
                 <>
                   <label>{c.operatorEkycIdentity}<input value={identityCode} onChange={e => setIdentityCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="off" maxLength={6} required /></label>
-                  <p className="field-note">{c.cardDownloadDemoNote} <strong>{proof.demoCode}</strong></p>
                 </>
               ) : (
                 <label className="check-field"><input type="checkbox" checked={confirmSample} onChange={e => setConfirmSample(e.target.checked)} /> {c.familyVerifyIdentity}</label>
               )}
               <label>{c.operatorEkycOtp}<input value={operatorCode} onChange={e => setOperatorCode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" autoComplete="off" maxLength={6} required /></label>
-              <p className="field-note">{c.cardDownloadDemoNote} <strong>{proof.operatorCode}</strong></p>
               <button className="primary" disabled={pending || !proofReady}>{c.familyVerifyOperator}</button>
             </form>
           )}
@@ -1530,7 +1511,6 @@ export function Referrals({ beneficiary, role, profile, refresh }) {
         from_hospital_id: profile?.hospital_id || null,
         to_hospital_id: toHospital,
         reason: reason.trim(),
-        created_by: profile?.id,
       });
       if (e) throw e;
       setNotice(c.referralsDone);
@@ -1542,7 +1522,7 @@ export function Referrals({ beneficiary, role, profile, refresh }) {
   async function setStatus(id, status) {
     setBusy(true); setError('');
     try {
-      const { error: e } = await supabase.from('st_referrals').update({ status, updated_at: new Date().toISOString() }).eq('id', id);
+      const { error: e } = await supabase.from('st_referrals').update({ status }).eq('id', id).select('id').single();
       if (e) throw e;
       refresh();
     } catch (e) { setError(e.message || c.referralsDone); }
@@ -1577,10 +1557,10 @@ export function Referrals({ beneficiary, role, profile, refresh }) {
             <small>{r.reason}</small>
           </div>
           <span className="pill">{r.status}</span>
-          {isHospital && r.status === 'pending' && (
+          {isHospital && r.to_hospital_id === profile?.hospital_id && r.status === 'pending' && (
             <span className="actions">
               <button className="secondary" disabled={busy} onClick={() => setStatus(r.id, 'accepted')}>Accept</button>
-              <button className="secondary" disabled={busy} onClick={() => setStatus(r.id, 'completed')}>Mark completed</button>
+              <button className="secondary" disabled={busy} onClick={() => setStatus(r.id, 'rejected')}>Reject</button>
             </span>
           )}
         </div>
@@ -1598,7 +1578,7 @@ export function ReferralInbox({ profile, refresh }) {
   async function setStatus(id, status) {
     setBusy(true); setError(''); setNotice('');
     try {
-      const { error: e } = await supabase.from('st_referrals').update({ status, updated_at: new Date().toISOString() }).eq('id', id);
+      const { error: e } = await supabase.from('st_referrals').update({ status }).eq('id', id).select('id').single();
       if (e) throw e;
       setNotice(c.referralsDone);
       refresh();

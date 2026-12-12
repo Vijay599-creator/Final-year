@@ -89,7 +89,6 @@ export function Grievance({ embedded = false }) {
           subject: subject.trim(),
           description: description.trim(),
           priority,
-          status: 'open',
         })
         .select()
         .single();

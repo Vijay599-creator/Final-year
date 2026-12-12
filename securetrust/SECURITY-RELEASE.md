@@ -25,3 +25,9 @@ The `SecureTrust Supabase checks` workflow covers the Vite build, Shamir unit te
 **Executed in the linked project:** The rollback-only security SQL test passed (challenge ownership, expiry and replay; recovery proof, attempt cap, expiry, revocation and single use; face consent and RLS; throttling and audit attribution). The catalog check found 15 SecureTrust tables, 13 functions, 10 authenticated select policies, one application trigger, and no anonymous table reads or direct authenticated updates.
 
 **Not executed here:** Unit, build, Deno type-check or Chromium runs; Edge sign-in over a configured deployed origin; browser camera permission behavior; clean target application of the generated migration; backup restore; live biometric-provider verification. These are release gates, not passed tests. No production deployment was requested or performed.
+
+## Access-control release gate
+
+Stop on SQL errors during schema export. Run database-security.sql and database-workflow.sql on disposable staging before release. Confirm a password-only staff session gets no role, a fresh password + SMS session gets its assigned role, and demotion immediately removes staff access in that same session. Staff need an administrator-verified linked mobile. Session attestations expire after eight hours and are invalidated on role, assignment-list, hospital or mobile changes. Confirm a download code fails for another card or session and cannot be reused. The local test PDF is not a protected document.
+
+Preserve available API, Auth and database logs under restricted access before retention expires. Review historic anonymous beneficiary and tracking requests with the privacy lead; absence of logs cannot rule out prior access.
