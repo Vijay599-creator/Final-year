@@ -106,7 +106,7 @@ export function AccountSecurity({email,role}) {
               <p className="muted">Link your Aadhaar number to sign in with Aadhaar + OTP. We store only a secure hash — never your Aadhaar number itself. A code is sent to your linked mobile number to confirm.</p>
               <form className="stack" onSubmit={linkAadhaar}>
                 <label>Aadhaar number<input type="text" inputMode="numeric" autoComplete="off" maxLength={14} placeholder="XXXX XXXX XXXX" value={aadhaarNumber} onChange={e=>setAadhaarNumber(e.target.value.replace(/[^\d\s]/g,'').slice(0,14))} required/></label>
-                {aadhaarSent&&<label>One-time code<input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={aadhaarCode} onChange={e=>setAadhaarCode(e.target.value.replace(/\D/g,''))} required/>}</label>
+                {aadhaarSent&&<label>One-time code<input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={aadhaarCode} onChange={e=>setAadhaarCode(e.target.value.replace(/\D/g,''))} required/></label>}
                 <div className="actions">
                   {aadhaarSent
                     ? <button className="primary" disabled={busy}>Link Aadhaar number</button>
