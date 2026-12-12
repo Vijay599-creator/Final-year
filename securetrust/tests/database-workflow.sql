@@ -13,6 +13,9 @@ BEGIN
    END IF;
   END LOOP;
   SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claim.sub',a[8]::text,true);
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('session_id',gen_random_uuid())::text,true);
+  IF public.st_role() IS NOT NULL THEN RAISE EXCEPTION 'Unverified staff session authorized'; END IF;
   PERFORM set_config('request.jwt.claim.sub',a[1]::text,true);
   PERFORM set_config('request.jwt.claims',jsonb_build_object('session_id',a[1])::text,true);
   household:=public.st_act('sample');
@@ -77,6 +80,9 @@ BEGIN
   PERFORM set_config('request.jwt.claims',jsonb_build_object('session_id',a[9])::text,true);
   IF (public.st_check_ledger()->>'valid')::boolean THEN RAISE EXCEPTION 'tampering was not detected'; END IF;
   RESET ROLE;
+  UPDATE public.st_profiles SET active_role='auditor' WHERE id=a[9];
+  UPDATE public.st_profiles SET role='beneficiary' WHERE id=a[9];
+  IF public.st_role() IS DISTINCT FROM 'beneficiary' OR EXISTS(SELECT FROM public.st_staff_sessions WHERE actor=a[9]) THEN RAISE EXCEPTION 'Demotion retained staff privileges'; END IF;
   RAISE EXCEPTION 'Rollback fixture' USING ERRCODE='ZX001';
  EXCEPTION WHEN SQLSTATE 'ZX001' THEN NULL;
  END;

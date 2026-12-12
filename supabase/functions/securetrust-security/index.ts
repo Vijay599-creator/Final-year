@@ -365,14 +365,6 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     await verifyMobileOtp(mobile!, body.code, 'abha', user.id);
     return { ok: true };
   }
-  if (action === 'abha_send' || action === 'abha_verify') {
-    const mobile = normalizeMobile(body.mobile);
-    if (!mobile || role !== 'beneficiary') bad();
-    await limit(`abha:${mobile}:${action}`, 5);
-    if (action === 'abha_send') return sendMobileOtp(mobile!, 'abha', user.id);
-    await verifyMobileOtp(mobile!, body.code, 'abha', user.id);
-    return { ok: true };
-  }
   if (action === 'card_send' || action === 'card_download') {
     if (typeof body.card !== 'string' || !uuid.test(body.card)) bad();
     const card = checked(await caller.from('st_cards').select('id').eq('id', body.card).eq('status', 'active').is('revoked_at', null).gt('expires_at', new Date().toISOString()).maybeSingle());
