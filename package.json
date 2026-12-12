@@ -12,7 +12,8 @@
     "setup:local": "node scripts/portal.cjs setup",
     "dev:legacy": "node scripts/portal.cjs dev",
     "build:legacy": "node scripts/portal.cjs build",
-    "start:legacy": "node scripts/portal.cjs start"
+    "start:legacy": "node scripts/portal.cjs start",
+    "test": "playwright test --config playwright-dyad.config.ts"
   },
   "dependencies": {
     "@playwright/test": "^1.65.2",
