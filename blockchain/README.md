@@ -1,167 +1,105 @@
 # Hyperledger Fabric Blockchain for SecureTrust
 
-This directory contains a complete Hyperledger Fabric development network with chaincode for SecureTrust document registration and biometric verification events.
+A genuine Hyperledger Fabric 2.5 development network (CA, orderer, two peers,
+one channel) with chaincode for SecureTrust document registration and
+biometric verification events. The backend talks to it through the Fabric
+Gateway SDK (`backend/services/fabricGatewayService.js`).
+
+**Honesty rule:** the application only reports a blockchain transaction as
+committed after Fabric actually commits it. If the network is down, document
+registration reports "pending" — no transaction IDs are ever fabricated.
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                    SecureTrust Application                   │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
-│  │ Document     │  │ Face         │  │ Blockchain   │      │
-│  │ Vault        │  │ Verification │  │ API          │      │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘      │
-└─────────┼─────────────────┼─────────────────┼──────────────┘
-          │                 │                 │
-          └─────────────────┼─────────────────┘
-                            │
-                    ┌───────▼────────┐
-                    │ Fabric Gateway │
-                    │   Service      │
-                    └───────┬────────┘
-                            │
-        ┌───────────────────┼───────────────────┐
-        │                   │                   │
-   ┌────▼────┐         ┌────▼────┐         ┌────▼────┐
-   │ Peer 0  │         │ Peer 1  │         │ Orderer │
-   │ (7051)  │         │ (8051)  │         │ (7050)  │
-   └─────────┘         └─────────┘         └─────────┘
-        │                   │                   │
-        └───────────────────┼───────────────────┘
-                            │
-                    ┌───────▼────────┐
-                    │   CA Server    │
-                    │    (7054)      │
-                    └────────────────┘
+SecureTrust Application (Express backend)
+  Document Vault ──► KMS envelope encryption ──► private Supabase Storage
+        │                      │
+        └──────────┬───────────┘
+                   ▼
+        Fabric Gateway Service (fabric-network SDK)
+                   │
+     ┌─────────────┼─────────────┐
+     ▼             ▼             ▼
+  Peer 0        Peer 1       Orderer
+  (7051)        (8051)       (7050)
+     └─────────────┴─────────────┘
+                   │
+              CA Server (7054)
 ```
 
 ## Components
 
-### Fabric Network
-- **CA Server** (`ca.st.org:7054`): Certificate Authority for identity management
-- **Orderer** (`orderer.st.org:7050`): Transaction ordering service
-- **Peer 0** (`peer0.st.org:7051`): Endorsing peer for StOrg
-- **Peer 1** (`peer1.st.org:8051`): Endorsing peer for StOrg
+- **CA** (`ca.st.org:7054`): enrolls identities (`admin`, `appUser`)
+- **Orderer** (`orderer.st.org:7050`): solo ordering, TLS
+- **Peer 0 / Peer 1** (`peer0.st.org:7051`, `peer1.st.org:8051`): StOrgMSP endorsers
 - **Channel**: `securetrustchannel`
-- **Chaincode**: `securetrust-assets` v1.0
+- **Chaincode**: `securetrust-assets` v1.0 (Fabric 2.5 lifecycle)
 
-### Chaincode Functions
+### Chaincode functions
 
-#### Document Management
-- `RegisterDocument`: Register encrypted document with hashes and metadata
-- `UpdateDocumentVersion`: Create new version of document
-- `TransferOwnership`: Transfer document ownership
-- `VerifyDocumentIntegrity`: Verify document hash integrity
-- `GetDocument`: Retrieve document by ID
-- `ListDocumentsByOwner`: List documents for owner
+Documents: `RegisterDocument`, `UpdateDocumentVersion`, `TransferOwnership`,
+`VerifyDocumentIntegrity`, `GetDocument`, `ListDocumentsByOwner`
 
-#### Biometric Verification
-- `RegisterVerificationEvent`: Register face verification event
-- `UpdateVerificationEvent`: Update verification outcome
-- `GetVerificationEvent`: Retrieve verification event
-- `ListVerificationEventsByUser`: List events for user
+Verification events: `RegisterVerificationEvent`, `UpdateVerificationEvent`,
+`GetVerificationEvent`, `ListVerificationEventsByUser`
 
-#### System
-- `InitLedger`: Initialize chaincode state
-- `GetVersion`: Get chaincode version
+System: `InitLedger`, `GetVersion`
+
+State uses composite keys (`document~<id>`, `owner~<ownerId>~<id>`, …) and a
+hash-chained audit log (`audit~<seq>`). Only hashes, storage references, and
+metadata go on-chain — never document contents, keys, or biometric data.
 
 ## Prerequisites
 
-- Docker and Docker Compose
-- Hyperledger Fabric binaries (cryptogen, configtxgen, peer)
-- Node.js 18+
+- Docker + Docker Compose
+- Hyperledger Fabric 2.5 binaries (`cryptogen`, `configtxgen`, `peer`):
 
-Install Fabric binaries:
 ```bash
 curl -sSL https://bit.ly/2ysbOFE | bash -s -- 2.5.8 1.5.8
 export PATH=$PATH:$PWD/bin
 ```
 
-## Setup
+- Node.js 18+
 
-### 1. Generate Crypto Material and Channel Artifacts
+## Setup
 
 ```bash
 cd blockchain
-bash scripts/generate-crypto.sh
+bash scripts/setup-network.sh   # crypto -> containers -> channel -> chaincode (2.5 lifecycle)
+node scripts/enroll-admin.js    # creates wallet/ with admin + appUser
 ```
 
-This generates:
-- Crypto material in `crypto-config/`
-- Channel artifacts in `channel-artifacts/`
+Then configure `backend/.env`:
 
-### 2. Start Fabric Network
-
-```bash
-bash scripts/setup-network.sh
+```
+FABRIC_CONNECTION_PROFILE=../blockchain/connection.json
+FABRIC_WALLET_PATH=../blockchain/wallet
+FABRIC_CHANNEL=securetrustchannel
+FABRIC_CHAINCODE=securetrust-assets
 ```
 
-This will:
-1. Start CA, orderer, and peers via Docker Compose
-2. Create channel `securetrustchannel`
-3. Join peers to channel
-4. Install and instantiate chaincode
-
-### 3. Enroll Admin and App User
-
-```bash
-node scripts/enroll-admin.js
-```
-
-This creates wallet identities in `blockchain/wallet/`.
-
-### 4. Configure Environment
-
-Copy `.env.example` to `.env` and configure:
-- Fabric connection profile path
-- Wallet path
-- AWS KMS credentials (for production) or local KMS key (for development)
-
-### 5. Start Backend Services
-
-```bash
-cd ../backend
-npm install
-npm start
-```
-
-The Fabric Gateway service will connect to the network on startup.
+`connection.json` references the generated TLS CA certs under
+`crypto-config/tls/`; the gateway service resolves them to absolute paths at
+startup. Restart the backend — `GET /api/blockchain/status` should report
+`fabricAvailable: true`.
 
 ## Testing
 
-### Test Chaincode Functions
+Chaincode unit tests (in-memory stub, no network needed):
 
 ```bash
-# Query chaincode version
-peer chaincode query -C securetrustchannel -n securetrust-assets -c '{"Args":["GetVersion"]}'
-
-# Register a document
-peer chaincode invoke -o orderer.st.org:7050 -C securetrustchannel -n securetrust-assets \
-  -c '{"Args":["RegisterDocument","doc-123","user-456","identity_document","abc123...","def456...","storage/path","AES-256-GCM","1","wrapped-key-ref"]}' \
-  --tls --cafile /etc/hyperledger/tls/orderer/ca.crt
+cd blockchain/chaincode && npm install && npm test
 ```
 
-### Test via API
+Live checks:
 
 ```bash
-# Check Fabric status
-curl http://localhost:3001/api/blockchain/status
+# Chaincode version
+peer chaincode query -C securetrustchannel -n securetrust-assets -c '{"Args":["GetVersion"]}'
 
-# Register document (requires auth)
-curl -X POST http://localhost:3001/api/blockchain/documents/register \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "documentId": "550e8400-e29b-41d4-a716-446655440000",
-    "ownerId": "550e8400-e29b-41d4-a716-446655440001",
-    "documentCategory": "identity_document",
-    "encryptedHash": "abc123...",
-    "originalHash": "def456...",
-    "storageReference": "documents/user/doc.enc",
-    "encryptionAlgorithm": "AES-256-GCM",
-    "encryptionVersion": 1,
-    "wrappedKeyReference": "key-ref-123"
-  }'
+# Fabric status via API
+curl http://localhost:3001/api/blockchain/status
 ```
 
 ## Teardown
@@ -170,43 +108,23 @@ curl -X POST http://localhost:3001/api/blockchain/documents/register \
 bash scripts/teardown-network.sh
 ```
 
-This stops all containers and removes crypto material.
+Stops containers and removes `crypto-config/`, `channel-artifacts/`, and
+`wallet/`. All three are gitignored — private keys must never be committed.
 
-## Security Notes
+## Security notes
 
-- **Private keys** are stored in the wallet directory (`blockchain/wallet/`) - never commit to version control
-- **Document contents** are stored off-chain in Supabase Storage (encrypted)
-- **Only hashes and metadata** are stored on-chain
-- **Biometric data** (face images, templates) are never stored on-chain
-- **KMS keys** are managed via AWS KMS (production) or local master key (development)
+- Wallet private keys live in `blockchain/wallet/` (gitignored).
+- Encrypted document blobs live off-chain in the private `secure-documents`
+  Supabase Storage bucket; only SHA-256 hashes and the storage reference are
+  registered on-chain.
+- Wrapped DEKs are KMS references (AWS KMS in production, local master key in
+  development) — never plaintext keys.
+- Biometric templates/images are never stored on-chain.
 
-## Production Considerations
+## Production considerations
 
-1. **Multi-organization network**: Add additional organizations for true decentralization
-2. **TLS everywhere**: Enable TLS for all peer/orderer communications
-3. **Private data collections**: Use Fabric private data for sensitive metadata
-4. **Key management**: Use AWS KMS or HSM for production key storage
-5. **Monitoring**: Set up Fabric operations metrics and logging
-6. **Backup**: Regular backups of peer ledgers and channel artifacts
-
-## Troubleshooting
-
-### Peer fails to start
-Check logs: `docker logs peer0.st.org`
-
-### Channel creation fails
-Ensure orderer is running and crypto material is correct.
-
-### Chaincode installation fails
-Verify chaincode path and package.json dependencies.
-
-### Gateway connection fails
-- Check wallet contains `appUser` identity
-- Verify connection profile paths
-- Ensure peers are joined to channel
-
-## References
-
-- [Hyperledger Fabric Documentation](https://hyperledger-fabric.readthedocs.io/)
-- [Fabric Gateway SDK](https://hyperledger.github.io/fabric-gateway/)
-- [Chaincode Development](https://hyperledger-fabric.readthedocs.io/en/release-2.5/chaincode.html)
+1. Multi-organization network (separate MSPs per org) for real decentralization.
+2. Raft ordering cluster instead of solo.
+3. Private data collections for sensitive metadata.
+4. HSM-backed CA and peer keys; AWS KMS for document DEKs.
+5. Operations metrics/logging and ledger backups.

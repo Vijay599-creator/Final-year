@@ -9,9 +9,7 @@
   },
   "dependencies": {
     "fabric-contract-api": "~2.5.0",
-    "fabric-shim": "~2.5.0",
-    "crypto-js": "^4.2.0",
-    "uuid": "^9.0.0"
+    "fabric-shim": "~2.5.0"
   },
   "engines": {
     "node": ">=18"

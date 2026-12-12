@@ -36,11 +36,28 @@ class FabricGatewayService {
 
   async _connect() {
     try {
-      const ccpPath = process.env.FABRIC_CONNECTION_PROFILE || path.join(__dirname, '../../blockchain/connection.json');
-      const walletPath = process.env.FABRIC_WALLET_PATH || path.join(__dirname, '../../blockchain/wallet');
+      const repoRoot = path.join(__dirname, '../..');
+      const resolvePath = (p) => (path.isAbsolute(p) ? p : path.resolve(repoRoot, p));
+      const ccpPath = resolvePath(process.env.FABRIC_CONNECTION_PROFILE || path.join(repoRoot, 'blockchain/connection.json'));
+      const walletPath = resolvePath(process.env.FABRIC_WALLET_PATH || path.join(repoRoot, 'blockchain/wallet'));
 
-      // Load connection profile
+      // Load connection profile. Cert entries use relative "path" values
+      // (see blockchain/connection.json); resolve them to absolute paths and
+      // inline the PEM so the SDK does not depend on the process CWD.
       const ccp = JSON.parse(fs.readFileSync(ccpPath, 'utf8'));
+      const inlineCert = (entry) => {
+        if (!entry || entry.pem) return entry;
+        if (entry.path) {
+          const certPath = resolvePath(entry.path);
+          return { pem: fs.readFileSync(certPath, 'utf8') };
+        }
+        return entry;
+      };
+      for (const section of ['peers', 'orderers', 'certificateAuthorities']) {
+        for (const node of Object.values(ccp[section] || {})) {
+          if (node.tlsCACerts) node.tlsCACerts = inlineCert(node.tlsCACerts);
+        }
+      }
 
       // Create wallet
       this.wallet = await Wallets.newFileSystemWallet(walletPath);

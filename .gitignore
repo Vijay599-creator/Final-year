@@ -19,6 +19,11 @@ build/
 *.p12
 *.pfx
 
+# Hyperledger Fabric generated material (contains private keys — NEVER commit)
+blockchain/crypto-config/
+blockchain/channel-artifacts/
+blockchain/wallet/
+
 # Logs & OS files
 *.log
 .DS_Store
