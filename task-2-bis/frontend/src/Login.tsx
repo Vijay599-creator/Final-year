@@ -160,7 +160,7 @@ export function Login({ session, sessionError, retrySession, onLogin }: {
                 : <p className="field-note">Sample password <strong>BisDemoPassword!</strong></p>}
               <CaptchaField digits={challenge.captcha} value={captcha} onChange={setCaptcha} busy={busy}
                 onRefresh={() => void verifyIdentity({ identifier }, challenge.method)} />
-              <button className="primary" disabled={busy || !/^\d{5}$/.test(captcha) ||
+              <button className="primary" disabled={busy || !/^[A-Z0-9]{5}$/.test(captcha) ||
                 (challenge.method === 'PASSWORD' ? !answer : !/^\d{6}$/.test(answer))}>
                 {busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} />
               </button>

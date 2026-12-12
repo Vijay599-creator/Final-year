@@ -33,14 +33,14 @@ test('CSC completes two-stage sign-in, operator e-KYC and assigned family search
   await page.getByRole('button', { name: 'Use sample CSC account' }).click();
   await page.getByRole('button', { name: 'Verify account' }).click();
   await page.getByLabel('Demo CSC password').fill(demoPassword);
-  await page.getByLabel('Enter CAPTCHA digits').fill(await page.locator('.captcha-value').innerText());
+  await page.getByLabel('Enter CAPTCHA code').fill(await page.locator('.captcha-value').innerText());
   await page.getByRole('button', { name: 'Continue to BIS verification' }).click();
   await expect(page.getByText('2 of 2 · BIS verification')).toBeVisible();
   expect((await session(page.request)).user).toBeNull();
 
   const otp = (await page.getByText('Simulated code').innerText()).match(/\d{6}/)![0];
   await page.getByLabel('CSC demo OTP').fill(otp === '000000' ? '000001' : '000000');
-  await page.getByLabel('Enter CAPTCHA digits').fill(await page.locator('.captcha-value').innerText());
+  await page.getByLabel('Enter CAPTCHA code').fill(await page.locator('.captcha-value').innerText());
   await page.getByRole('button', { name: 'Verify CSC OTP' }).click();
   await expect(page.getByRole('alert')).toContainText('incorrect');
   expect((await session(page.request)).user).toBeNull();

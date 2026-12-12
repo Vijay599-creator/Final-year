@@ -37,10 +37,12 @@ function OtpBoxes({value,onChange,disabled,label}) {
   </fieldset>;
 }
 
+const captchaReady = (value) => /^[A-Z0-9]{5}$/.test(value);
+
 function CaptchaField({c,challenge,value,onChange,busy,onRefresh}) {
   return <div className="captcha-field">
     <label>{c.captchaLabel}<span className="captcha-row">
-      <input type="text" inputMode="numeric" autoComplete="off" maxLength={5} pattern="[0-9]{5}" value={value} disabled={busy||!challenge} onChange={e=>onChange(e.target.value.replace(/\D/g,''))} required/>
+      <input type="text" autoComplete="off" autoCapitalize="characters" maxLength={5} pattern="[A-Za-z0-9]{5}" value={value} disabled={busy||!challenge} onChange={e=>onChange(e.target.value.replace(/[^A-Za-z0-9]/g,'').toUpperCase())} required/>
       <b className="captcha-value" aria-label={`${c.captchaLabel}: ${challenge?.digits||''}`}>{challenge?.digits||'·····'}</b>
       {onRefresh&&<button type="button" className="secondary captcha-refresh" aria-label={c.captchaRefresh} disabled={busy} onClick={onRefresh}><RefreshCcw size={16}/></button>}
     </span></label>
@@ -106,7 +108,7 @@ function BeneficiaryOtp({c}) {
       ? <form className="stack" onSubmit={send}>
           <label>{c.mobileLabel}<input type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 98765 43210" value={mobile} onChange={e=>setMobile(e.target.value)} required/></label>
           <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
-          <button className="primary" disabled={busy||!/^\d{5}$/.test(captchaAnswer)}><Smartphone size={16}/>{busy?'Sending…':c.sendOtp}</button>
+          <button className="primary" disabled={busy||!captchaReady(captchaAnswer)}><Smartphone size={16}/>{busy?'Sending…':c.sendOtp}</button>
         </form>
       : <form className="stack" onSubmit={verify}>
           <p role="status">{message}</p>
@@ -115,7 +117,7 @@ function BeneficiaryOtp({c}) {
           <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
           <button className="primary" disabled={busy||code.length<6}>{busy?'Verifying…':c.verifyOtp}</button>
           <div className="bis-auth-links">
-            <button type="button" onClick={send} disabled={busy||cooldown>0||!/^\d{5}$/.test(captchaAnswer)}>{cooldown>0?`${c.resendOtp} (${cooldown}s)`:c.resendOtp}</button>
+            <button type="button" onClick={send} disabled={busy||cooldown>0||!captchaReady(captchaAnswer)}>{cooldown>0?`${c.resendOtp} (${cooldown}s)`:c.resendOtp}</button>
             <button type="button" onClick={()=>{setStep('mobile');setCode('');setMessage('');setError('');setAttempts(0);setCooldown(0);refreshCaptcha();}}>{c.changeNumber}</button>
           </div>
         </form>}
@@ -187,7 +189,7 @@ function CscSignIn({c}) {
       <p className="step-label" role="status">{c.cscStep1}</p>
       <label>{c.cscPassword}<span className="password-field"><input type={showPassword?'text':'password'} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/><button type="button" className="password-toggle" aria-label={showPassword?c.hidePassword:c.showPassword} onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
       <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
-      <button className="primary" disabled={busy||!/^\d{5}$/.test(captchaAnswer)||!password}>{busy?'Checking…':c.cscContinue}</button>
+      <button className="primary" disabled={busy||!captchaReady(captchaAnswer)||!password}>{busy?'Checking…':c.cscContinue}</button>
       <button type="button" className="secondary" disabled={busy} onClick={reset}>{c.cscBack}</button>
     </form>}
     {step==='otp'&&<form className="stack" onSubmit={submitOtp}>
@@ -195,7 +197,7 @@ function CscSignIn({c}) {
       {mobile&&<p className="muted">{c.cscOtpSentTo.replace('{mobile}',mobile)}</p>}
       <OtpBoxes label={c.otpLabel} value={code} onChange={setCode} disabled={busy}/>
       <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
-      <button className="primary" disabled={busy||code.length<6||!/^\d{5}$/.test(captchaAnswer)}>{busy?'Verifying…':c.cscVerifyOtp}</button>
+      <button className="primary" disabled={busy||code.length<6||!captchaReady(captchaAnswer)}>{busy?'Verifying…':c.cscVerifyOtp}</button>
       <button type="button" className="secondary" disabled={busy} onClick={reset}>{c.cscBack}</button>
     </form>}
     {message&&step==='username'&&<p role="status">{message}</p>}
@@ -282,7 +284,7 @@ function OperatorLogin({c}) {
       <label>{c.operatorPasswordLabel}<span className="password-field"><input type={showPassword?'text':'password'} autoComplete="current-password" placeholder={c.operatorPasswordPlaceholder} value={password} onChange={e=>setPassword(e.target.value)} required/><button type="button" className="password-toggle" aria-label={showPassword?c.hidePassword:c.showPassword} onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
       <label>{c.operatorStateLabel}<select value={stateCode} onChange={e=>setStateCode(e.target.value)} disabled={busy}>{[['MH',c.stateMH],['UP',c.stateUP],['GJ',c.stateGJ],['DL',c.stateDL],['KA',c.stateKA],['TN',c.stateTN]].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
       <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
-      <button className="primary" disabled={busy||!identifier.trim()||!password||!/^\d{5}$/.test(captchaAnswer)}>{busy?<><Loader2 size={16} className="spin"/>{c.operatorAuthenticating}</>:c.operatorSignInButton}</button>
+      <button className="primary" disabled={busy||!identifier.trim()||!password||!captchaReady(captchaAnswer)}>{busy?<><Loader2 size={16} className="spin"/>{c.operatorAuthenticating}</>:c.operatorSignInButton}</button>
       <div className="bis-fallback"><button type="button" className="secondary" onClick={()=>switchTab('passkey')}>{c.operatorUsePasskey}</button><p className="muted">{c.operatorFallbackNote}</p></div>
     </form>}
     {tab==='password'&&step==='otp'&&<form className="stack" onSubmit={submitOtp}>
@@ -291,7 +293,7 @@ function OperatorLogin({c}) {
       {mobile&&<p className="muted">{c.cscOtpSentTo.replace('{mobile}',mobile)}</p>}
       <OtpBoxes label={c.otpLabel} value={code} onChange={setCode} disabled={busy}/>
       <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
-      <button className="primary" disabled={busy||code.length<6||!/^\d{5}$/.test(captchaAnswer)}>{busy?'Verifying…':c.cscVerifyOtp}</button>
+      <button className="primary" disabled={busy||code.length<6||!captchaReady(captchaAnswer)}>{busy?'Verifying…':c.cscVerifyOtp}</button>
       <button type="button" className="secondary" disabled={busy} onClick={reset}>{c.cscBack}</button>
     </form>}
   </div>;

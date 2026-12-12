@@ -11,6 +11,54 @@ const db = require('../config/db');
 
 const ACCESS_SECRET = process.env.JWT_ACCESS_SECRET;
 
+// --- Supabase portal bridge -------------------------------------------------
+// The unified portal (securetrust/) signs users in through Supabase Auth and
+// sends the Supabase access token as a Bearer token. Those tokens are signed
+// with the project's ES256 key, not our HS256 secret, so they can never pass
+// jwt.verify() above. When a Bearer token is not one of ours, verify it with
+// Supabase Auth (GET /auth/v1/user) and resolve the role from st_profiles.
+// The bridge is fail-closed: without SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY
+// configured, foreign tokens are rejected.
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const SUPABASE_BRIDGE_ENABLED = Boolean(SUPABASE_URL && SUPABASE_SERVICE_KEY);
+
+async function supabaseUserFromToken(token) {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      apikey: SUPABASE_SERVICE_KEY,
+    },
+  });
+  if (!response.ok) return null;
+  const user = await response.json().catch(() => null);
+  return user && typeof user.id === 'string' ? user : null;
+}
+
+// Mirror st_role(): staff may switch between assigned roles; beneficiaries
+// always act as themselves.
+function resolveSupabaseRole(row) {
+  if (!row) return null;
+  if (row.role === 'beneficiary') return 'beneficiary';
+  const assigned = Array.isArray(row.assigned_roles) ? row.assigned_roles : [];
+  if (row.active_role && row.active_role !== row.role && assigned.includes(row.active_role)) {
+    return row.active_role;
+  }
+  return row.role;
+}
+
+async function supabaseProfileRole(userId) {
+  // st_profiles lives in the public schema of the Supabase project. In
+  // postgres mode the pool's search_path is pg_catalog,securetrust, so the
+  // table must be schema-qualified. In mysql mode this bridge is disabled
+  // (guarded by SUPABASE_BRIDGE_ENABLED + dialect check in accessSession).
+  const [[row]] = await db.execute(
+    'SELECT role, active_role, assigned_roles FROM public.st_profiles WHERE id = ?',
+    [userId]
+  );
+  return resolveSupabaseRole(row);
+}
+
 /**
  * Middleware: verify session via HttpOnly cookie (pmjay_session) or Bearer header.
  */
@@ -27,6 +75,18 @@ async function accessSession(token) {
       audience: 'pmjay-platform-api',
     });
   } catch (err) {
+    // Not one of our HS256 tokens — try the Supabase portal bridge before
+    // rejecting. Only Bearer tokens reach here (cookies are always ours).
+    if (SUPABASE_BRIDGE_ENABLED && db.dialect === 'postgres') {
+      const user = await supabaseUserFromToken(token).catch(() => null);
+      if (user) {
+        const role = await supabaseProfileRole(user.id).catch(() => null);
+        if (role) {
+          return { user: { sub: user.id, role, via: 'supabase' } };
+        }
+        return { status: 403, code: 'PROFILE_NOT_FOUND', error: 'No portal profile exists for this account.' };
+      }
+    }
     if (err.name === 'TokenExpiredError') {
       return { status: 401, code: 'TOKEN_EXPIRED', error: 'Session expired. Please sign in again.' };
     }
@@ -87,4 +147,7 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { requireAuth, verifySession, requireRole, accessSession };
+module.exports = {
+  requireAuth, verifySession, requireRole, accessSession,
+  resolveSupabaseRole, supabaseBridgeEnabled: SUPABASE_BRIDGE_ENABLED,
+};

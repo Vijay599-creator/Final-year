@@ -40,7 +40,7 @@ test('assigned-role dialog switches workspaces and retires the previous session 
   await page.getByLabel('Or select a demo account').selectOption('demo-multi');
   await page.getByRole('button', { name: 'Verify', exact: true }).click();
   await page.getByLabel('Demo password').fill(demoPassword);
-  await page.getByLabel('Enter CAPTCHA digits').fill(await page.locator('.captcha-value').innerText());
+  await page.getByLabel('Enter CAPTCHA code').fill(await page.locator('.captcha-value').innerText());
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Welcome, Multi-role Demo' })).toBeVisible();
   const original = await session(page.request);

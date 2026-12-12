@@ -54,7 +54,7 @@ test('ISA reviews an assigned case and issues a downloadable card', async ({ pag
   await page.getByLabel('Or select a demo account').selectOption('demo-isa');
   await page.getByRole('button', { name: 'Verify', exact: true }).click();
   await page.getByLabel('Demo password').fill(demoPassword);
-  await page.getByLabel('Enter CAPTCHA digits').fill(await page.locator('.captcha-value').innerText());
+  await page.getByLabel('Enter CAPTCHA code').fill(await page.locator('.captcha-value').innerText());
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'ISA review workspace' })).toBeVisible();
   await page.getByLabel('Search by').selectOption('FAMILY_ID');

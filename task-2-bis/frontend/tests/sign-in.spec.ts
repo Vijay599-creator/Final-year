@@ -13,7 +13,7 @@ test('beneficiary OTP sign-in and logout at a phone viewport', async ({ page, co
   expect(code).toBeTruthy();
   const captcha = await page.locator('.captcha-value').innerText();
   await page.getByLabel('Demo OTP').fill(code === '000000' ? '000001' : '000000');
-  await page.getByLabel('Enter CAPTCHA digits').fill(captcha);
+  await page.getByLabel('Enter CAPTCHA code').fill(captcha);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('incorrect');
 
@@ -45,7 +45,7 @@ test('operator can authenticate by password and read the FAQ', async ({ page }) 
   await page.getByLabel('Or select a demo account').selectOption('demo-operator');
   await page.getByRole('button', { name: 'Verify', exact: true }).click();
   await page.getByLabel('Demo password').fill('BisDemoPassword!');
-  await page.getByLabel('Enter CAPTCHA digits').fill(await page.locator('.captcha-value').innerText());
+  await page.getByLabel('Enter CAPTCHA code').fill(await page.locator('.captcha-value').innerText());
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Welcome, PMAM Demo' })).toBeVisible();
   expect((await page.request.get('/api/beneficiary/families')).status()).toBe(403);

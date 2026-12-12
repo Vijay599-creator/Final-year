@@ -70,6 +70,14 @@ router.post(
         wrappedKeyReference,
       } = req.body;
 
+      // A caller may only register assets under their own identity.
+      if (ownerId !== req.user.sub) {
+        return res.status(403).json({
+          error: 'Forbidden',
+          message: 'You can only register documents owned by your own account.',
+        });
+      }
+
       // Check Fabric availability
       const fabricAvailable = await fabricGateway.isAvailable();
       if (!fabricAvailable) {
@@ -247,6 +255,14 @@ router.post(
         verificationOutcome,
         consentRecordRef,
       } = req.body;
+
+      // Verification events must describe the caller, not another user.
+      if (userId !== req.user.sub) {
+        return res.status(403).json({
+          error: 'Forbidden',
+          message: 'You can only register verification events for your own account.',
+        });
+      }
 
       const fabricAvailable = await fabricGateway.isAvailable();
       if (!fabricAvailable) {

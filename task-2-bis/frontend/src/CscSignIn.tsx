@@ -86,7 +86,7 @@ export function CscSignIn({ session, onLogin }: { session: Session; onLogin: () 
           : <p className="field-note">Sample password <strong>BisDemoPassword!</strong></p>}
         <CaptchaField digits={challenge.captcha} value={captcha} onChange={setCaptcha} busy={busy}
           onRefresh={otpStep ? undefined : () => void start()} />
-        <button className="primary" disabled={busy || !/^\d{5}$/.test(captcha) || (otpStep ? !/^\d{6}$/.test(answer) : !answer)}>
+        <button className="primary" disabled={busy || !/^[A-Z0-9]{5}$/.test(captcha) || (otpStep ? !/^\d{6}$/.test(answer) : !answer)}>
           {otpStep ? 'Verify CSC OTP' : 'Continue to BIS verification'} <ArrowRight size={17} />
         </button>
       </form>}

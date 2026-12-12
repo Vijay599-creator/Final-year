@@ -184,7 +184,7 @@ class AuthenticationController {
     }
     record ChallengeInput(@NotNull Portal portal, @NotBlank @Size(max = 48) String identifier, Method method) {}
     record Verification(@NotNull UUID challengeId, @NotBlank @Size(max = 72) String answer,
-                        @NotBlank @Pattern(regexp = "[0-9]{5}") String captcha) {}
+                        @NotBlank @Pattern(regexp = "[A-Za-z0-9]{5}") String captcha) {}
     record ChallengeView(UUID challengeId, List<Method> methods, Method method, String captcha,
                          String demoCode, Instant expiresAt) {}
     record SessionUser(long accountId, String name, Account.Role role, @JsonIgnore UUID secureSession) {

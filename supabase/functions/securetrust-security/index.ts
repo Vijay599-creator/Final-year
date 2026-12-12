@@ -172,14 +172,21 @@ async function cscProfile(identifier: string) {
   if (profile.role !== 'csc') bad('This CSC account was not found. Check the username and try again.');
   return { account, profile };
 }
+// Unambiguous alphanumeric charset: excludes 0/O and 1/I/L to avoid reading errors.
+const CAPTCHA_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function generateCaptchaCode(length = 5) {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => CAPTCHA_CHARS[b % CAPTCHA_CHARS.length]).join('');
+}
 async function issueCaptcha(minutes = 2) {
-  const digits = String(Math.floor(10000 + Math.random() * 90000));
+  const digits = generateCaptchaCode(5);
   const row = checked(await db.from('st_security_challenges').insert({ kind: 'captcha', challenge: digits, owner_id: null, expires_at: new Date(Date.now() + minutes * 60000).toISOString() }).select('id').single());
   return { ticket: row!.id, digits };
 }
 async function verifyCaptcha(ticket: unknown, answer: unknown) {
-  if (typeof ticket !== 'string' || !uuid.test(ticket) || typeof answer !== 'string' || !/^\d{5}$/.test(answer)) bad('Enter the CAPTCHA digits shown.');
-  const ok = checked(await db.rpc('st_captcha_take', { ticket, answer }));
+  if (typeof ticket !== 'string' || !uuid.test(ticket) || typeof answer !== 'string' || !/^[A-Za-z0-9]{5}$/.test(answer)) bad('Enter the CAPTCHA code shown.');
+  const ok = checked(await db.rpc('st_captcha_take', { ticket, answer: answer.toUpperCase() }));
   if (!ok) bad('The CAPTCHA did not match. Refresh and try again.');
 }
 async function requireOtpProof(user: User, mobile: unknown, code: unknown) {
