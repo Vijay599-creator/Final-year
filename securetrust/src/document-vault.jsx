@@ -1,36 +1,40 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from './integrations/supabase/client';
 import { useCopy } from './lang';
-import { Upload, Download, ShieldCheck, ShieldAlert, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Upload, ShieldCheck, Loader2, FileText, XCircle, CheckCircle2 } from 'lucide-react';
+
+const API_BASE = import.meta.env.VITE_SECURETRUST_API_URL || '';
 
 export function DocumentVault({ session }) {
   const c = useCopy();
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [uploading, setUploading] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState(null);
   const [verifying, setVerifying] = useState(false);
-  const [showingRevoke, setShowingRevoke] = useState(false);
+  const [verifyResult, setVerifyResult] = useState(null);
+  const [revoking, setRevoking] = useState(false);
   const fileInputRef = useRef(null);
 
-  // Load documents on mount
   useEffect(() => {
     loadDocuments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function loadDocuments() {
     setLoading(true);
     setError('');
     try {
-      const { data, error } = await supabase
-        .from('secure_documents')
-        .select('*')
+      const { data, error: dbError } = await supabase
+        .from('st_secure_documents')
+        .select('id,document_category,document_status,original_file_hash,encrypted_file_hash,encryption_algorithm,encryption_version,blockchain_transaction_id,created_at,updated_at')
         .eq('owner_user_id', session.user.id)
         .eq('document_status', 'active')
         .order('created_at', { ascending: false });
 
-      if (error) throw error;
+      if (dbError) throw dbError;
       setDocuments(data || []);
     } catch (err) {
       setError(err.message || c.eligError);
@@ -41,7 +45,10 @@ export function DocumentVault({ session }) {
 
   async function handleUpload(event) {
     event.preventDefault();
-    if (!fileInputRef.current?.files?.length) return;
+    if (!fileInputRef.current?.files?.length) {
+      setError(c.noFileSelected);
+      return;
+    }
 
     const file = fileInputRef.current.files[0];
     if (file.size > 10 * 1024 * 1024) {
@@ -49,7 +56,6 @@ export function DocumentVault({ session }) {
       return;
     }
 
-    // Check MIME type
     const allowedTypes = [
       'application/pdf',
       'image/jpeg',
@@ -65,44 +71,32 @@ export function DocumentVault({ session }) {
 
     setUploading(true);
     setError('');
+    setNotice('');
 
     try {
-      // Upload to Supabase Storage (private bucket)
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${session.user.id}/${Date.now()}.${fileExt}`;
-      const { error: uploadError } = await supabase.storage
-        .from('secure-documents')
-        .upload(fileName, file, { cacheControl: 'public, max-age=31536000' });
+      // Send the file ONCE as multipart to the backend. The backend encrypts
+      // it with envelope encryption (KMS-wrapped DEK) before any storage.
+      // The plaintext file is never uploaded to Supabase Storage from here.
+      const form = new FormData();
+      form.append('document', file);
+      form.append('documentCategory', 'identity_document');
 
-      if (uploadError) throw uploadError;
-
-      // Calculate hashes
-      const originalHash = await calculateHash(file);
-      const encryptedHash = await calculateHash(file); // Will be encrypted on backend
-
-      // Register on blockchain via backend API
-      const response = await fetch('/api/documents/upload', {
+      const response = await fetch(`${API_BASE}/api/documents/upload`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({
-          documentCategory: 'identity_document',
-          fileName,
-          originalHash,
-          encryptedHash,
-        }),
+        body: form,
       });
 
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || 'Upload failed');
+        throw new Error(result.message || result.error || c.uploadError);
       }
 
-      const result = await response.json();
+      setNotice(result.blockchainCommitted ? c.uploadSuccess : c.uploadPending);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       await loadDocuments();
-      setError(null);
     } catch (err) {
       console.error('Upload error:', err);
       setError(err.message || c.uploadError);
@@ -111,37 +105,26 @@ export function DocumentVault({ session }) {
     }
   }
 
-  async function calculateHash(data) {
-    // Use Web Crypto API for SHA-256
-    const buffer = typeof data === 'string' ? new TextEncoder().encode(data) : await data.arrayBuffer();
-    const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-  }
-
-  async function viewDocument(document) {
-    setSelectedDocument(document);
-  }
-
   async function verifyDocumentIntegrity(document) {
     setVerifying(true);
     setError('');
+    setVerifyResult(null);
 
     try {
-      const response = await fetch(`/api/documents/${document.id}/verify`, {
+      const response = await fetch(`${API_BASE}/api/documents/${document.id}/verify`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${session.access_token}`,
         },
       });
 
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || 'Verification failed');
+        throw new Error(result.message || result.error || c.verifyFailed);
       }
 
-      const result = await response.json();
-      setError(null);
+      setVerifyResult(result);
+      setNotice(result.blockchainVerified ? c.verifySuccess : c.verifyFailed);
     } catch (err) {
       console.error('Verification error:', err);
       setError(err.message || c.verifyFailed);
@@ -150,29 +133,31 @@ export function DocumentVault({ session }) {
     }
   }
 
-  async function revokeDocument(document) {
-    setShowingRevoke(true);
-  }
-
   async function confirmRevoke(document) {
+    if (!window.confirm(c.revokeConfirm)) return;
+    setRevoking(true);
+    setError('');
     try {
-      const response = await fetch(`/api/documents/${document.id}/revoke`, {
+      const response = await fetch(`${API_BASE}/api/documents/${document.id}/revoke`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${session.access_token}`,
         },
       });
 
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || 'Revoke failed');
+        throw new Error(result.message || result.error || c.revokeError);
       }
 
-      await loadDocuments();
-      setShowingRevoke(false);
+      setNotice(c.revokeDone);
       setSelectedDocument(null);
+      setVerifyResult(null);
+      await loadDocuments();
     } catch (err) {
       setError(err.message || c.revokeError);
+    } finally {
+      setRevoking(false);
     }
   }
 
@@ -180,40 +165,39 @@ export function DocumentVault({ session }) {
     <main className="wrap inner-page narrow" id="main">
       <p className="section-label"><span />{c.documentVaultTitle}</p>
       <h1>{c.documentVaultTitle}</h1>
+      <p className="muted">{c.documentVaultIntro}</p>
 
       {loading && <p role="status">{c.loading}</p>}
-
       {error && <p className="error" role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
 
-      {!loading && !error && (
+      {!loading && (
         <section className="panel">
           <h2>{c.documentsHeader}</h2>
 
-          {!documents.length && (
-            <p className="muted">{c.noDocuments}</p>
-          )}
+          {!documents.length && <p className="muted">{c.noDocuments}</p>}
 
           {documents.length > 0 && (
             <div className="document-list">
               {documents.map((doc) => (
-                <div
+                <button
+                  type="button"
                   key={doc.id}
                   className="document-item"
-                  onClick={() => viewDocument(doc)}
+                  onClick={() => { setSelectedDocument(doc); setVerifyResult(null); }}
                 >
-                  <div className="document-info">
+                  <span className="document-info">
                     <strong>{doc.document_category}</strong>
                     <small>{doc.created_at ? new Date(doc.created_at).toLocaleDateString() : ''}</small>
-                  </div>
-                  <div className={`document-status pill ${doc.document_status}`}>
+                  </span>
+                  <span className={`document-status pill ${doc.document_status}`}>
                     {doc.document_status}
-                  </div>
-                </div>
+                  </span>
+                </button>
               ))}
             </div>
           )}
 
-          {/* Upload Section */}
           <div className="upload-section">
             <h3>{c.uploadDocument}</h3>
             <form className="stack" onSubmit={handleUpload}>
@@ -230,15 +214,16 @@ export function DocumentVault({ session }) {
                 {uploading ? (
                   <Loader2 size={16} className="spin" />
                 ) : (
-                  <Upload size={16} /> {c.upload}
-                }
+                  <>
+                    <Upload size={16} /> {c.upload}
+                  </>
+                )}
               </button>
             </form>
           </div>
         </section>
       )}
 
-      {/* Document Details Section */}
       {selectedDocument && (
         <section className="panel">
           <h2>{c.documentDetails}</h2>
@@ -260,12 +245,24 @@ export function DocumentVault({ session }) {
               <p>{selectedDocument.encryption_algorithm}</p>
               <strong>{c.encryptionVersion}</strong>
               <p>{selectedDocument.encryption_version}</p>
+              <strong>{c.blockchainTx || 'Blockchain transaction'}</strong>
+              <p>{selectedDocument.blockchain_transaction_id || c.blockchainUnavailable}</p>
             </div>
           </div>
 
-          {/* Actions */}
+          {verifyResult && (
+            <p role="status">
+              {verifyResult.blockchainVerified ? (
+                <><CheckCircle2 size={16} /> {c.verifySuccess}</>
+              ) : (
+                <><XCircle size={16} /> {c.verifyFailed}</>
+              )}
+            </p>
+          )}
+
           <div className="actions">
             <button
+              type="button"
               className="secondary"
               onClick={() => verifyDocumentIntegrity(selectedDocument)}
               disabled={verifying}
@@ -273,14 +270,17 @@ export function DocumentVault({ session }) {
               {verifying ? (
                 <Loader2 size={16} className="spin" />
               ) : (
-                <ShieldCheck size={16} /> {c.verifyIntegrity}
-              }
+                <><ShieldCheck size={16} /> {c.verifyIntegrity}</>
+              )}
             </button>
 
             <button
+              type="button"
               className="secondary"
-              onClick={() => revokeDocument(selectedDocument)}
+              onClick={() => confirmRevoke(selectedDocument)}
+              disabled={revoking}
             >
+              {revoking ? <Loader2 size={16} className="spin" /> : <FileText size={16} />}
               {c.revokeDocument}
             </button>
           </div>

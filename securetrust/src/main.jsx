@@ -18,6 +18,7 @@ import { Enroll } from './enroll';
 import { LangProvider } from './lang';
 import './styles.css';
 import './security.css';
+import './vault.css';
 
 function ResetPassword() {
   const {session,recovering}=useSession();
