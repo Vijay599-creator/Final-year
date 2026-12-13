@@ -8,10 +8,10 @@
 - **D2:** live storage catalog: private `secure-documents` bucket; zero storage policies; no bucket size/MIME restrictions.
 - **T1:** executed SQL role-switch assertions: anon malformed QR inputs return `invalid`; anon beneficiary SELECT raises insufficient_privilege.
 - **T2:** executed authenticated/no-JWT SQL role assertions: zero visible profile, beneficiary and document rows; `st_role()` null. This is NOT two-user JWT isolation testing.
-- **T3:** executed effective privilege checks: claims/grievances/referrals lack INSERT; protected claims UPDATE denied (no rows changed).
+- **T3:** before remediation, claims/grievances/referrals lacked INSERT; after scoped grants, claims/grievances INSERT and referral INSERT/UPDATE privileges were rechecked as true. No rows were written; caller-specific RLS behavior remains untested.
 - **T4:** executed SQL recomputation: four current ledger events consistent; modifying event copies and deleting the first event in a CTE both fail integrity. Actual ledger unchanged.
 - **T5:** executed anon SQL QR assertions: internally minted signed nonexistent ID returns `unknown`; one signature digit changed returns `invalid`. Signing secret/token not exported; no records created.
-- **T6:** six-table ACL hardening executed; effective TRUNCATE/TRIGGER/REFERENCES rights across public tables are zero afterwards; ABHA CRUD and hospital anon SELECT preserved.
+- **T6:** six-table ACL hardening executed; effective TRUNCATE/TRIGGER/REFERENCES rights across public tables are zero afterwards. T8 revoked authenticated ABHA INSERT/UPDATE; server-role writes retained.
 - **S1:** `securetrust/src/main.jsx`, `portal-login.jsx`, `account-security.jsx`, `workspace.jsx`, client.ts, session.jsx.
 - **S2:** `supabase/functions/securetrust-security/index.ts` (repository source; deployed revision NOT independently established).
 - **S3:** `face-verification.jsx`: explicitly synthetic camera/scenario interface, no landmarks/EAR engine; repository search found no landmark/MediaPipe/eye-aspect/GA/Kappa implementation in JS/JSX/TS/TSX/Java.
@@ -111,7 +111,7 @@ All per-role login/dashboard/navigation/record/API/RLS/session/history tests bel
 | ID | Requirement / explicit sub-requirements | Implementation evidence | Test performed | Result | Gap |
 |---|---|---|---|---|---|
 | BIO-01 | Consent acceptance/rejection/withdrawal and record | S3 consent flag, retry; S2 consent version | Source review | PARTIAL | No explicit reject/withdraw action or verified camera privacy lifecycle |
-| BIO-02 | Camera permissions/start/stop/unavailable/denied | S3 getUserMedia; video rendered only after cameraOn=true | Source review | PARTIAL | Stream requested while videoRef null; stream not retained for reliable stop |
+| BIO-02 | Camera permissions/start/stop/unavailable/denied | S3 video node mounted before permission request; stream retained/stopped; pending requests cancelled on stop/unmount | Source review; no browser permission test | PARTIAL | Runtime denial/start/stop and camera-track shutdown remain untested; consent withdrawal not persisted |
 | BIO-03 | Face detection and landmark engine | S3; repository search | Source absence inspection | FAIL | No engine in audited portal |
 | BIO-04 | Left/right eye landmarks; positioning/confidence/quality/multiple faces | S3 static overlay | Source review | FAIL | Overlay is not landmark/quality detection |
 | BIO-05 | Left-eye/right-eye/combined EAR mathematical calculation | S3 | Source review/search | FAIL | No EAR implementation |
@@ -131,19 +131,19 @@ All per-role login/dashboard/navigation/record/API/RLS/session/history tests bel
 | ID | Requirement / explicit sub-requirements | Implementation evidence | Test performed | Result | Gap |
 |---|---|---|---|---|---|
 | DOC-01 | Authenticated authorized upload/encrypt/store/metadata path | S4 owner filters/multipart/server encryption | Source review only | NOT TESTED | No upload or external backend invocation |
-| DOC-02 | File type/size validation before storage | S4 Multer 10MB/MIME allowlist | Source review | PARTIAL | Client-supplied MIME only; no magic-byte inspection |
+| DOC-02 | File type/size validation before storage | S4 Multer 10MB/MIME allowlist plus server-side PDF/image/Word signature checks | Source review; no upload abuse test | PARTIAL | OOXML archive inspection and malicious-file scanning are absent; deployed route not exercised |
 | DOC-03 | AES-256-GCM/secure DEK/unique nonce/auth tag/AAD | S4 crypto.randomBytes/createCipheriv | Source review only | NOT TESTED | No actual encrypt/decrypt/tampered-tag test |
 | DOC-04 | Envelope wrapping/key references/no plaintext keys | S4 local/AWS implementations | Source review only | NOT TESTED | No KMS request or key-exposure test |
-| DOC-05 | Persistent KEK, rotation, revocation, secure error cleanup | S4 ephemeral fallback; rotate helper | Source review | PARTIAL | Restart can lose decryptability; no full key lifecycle or finally wiping |
+| DOC-05 | Persistent KEK, rotation, revocation, secure error cleanup | S4 production now rejects local provider without a valid persistent key; DEKs wiped in finally; AWS uses provider credential chain | Source review; crypto tests not executed | PARTIAL | KMS rotation/revocation and restart recovery remain unverified; local provider still permitted with configured secret |
 | DOC-06 | Private Supabase ciphertext storage and unauthorized object denial | D2; server storage calls | Catalog privacy only; no HTTP object test | NOT TESTED | Bucket property alone not URL access evidence |
 | DOC-07 | Original and encrypted SHA-256 recalc/compare | S4 verify downloads/decrypts/hashes | Source review only | NOT TESTED | No stored object or modified copy test |
-| DOC-08 | File-vs-blockchain commitment equality | S4 calls chaincode self-hash check, not GetDocument hash comparison | Source trace | FAIL | BlockchainVerified not bound to bytes fetched from storage |
+| DOC-08 | File-vs-blockchain commitment equality | S4 now fetches on-chain document and compares owner, storage ref, encrypted/original hashes against database and self-hash verification | Source review; no Fabric/file tamper test | PARTIAL | No network commit or substituted-file test executed |
 | DOC-09 | Every successful upload gets committed blockchain registration | S4 returns active document with committed=false | Source trace | PARTIAL | Pending accepted; no visible retry/outbox guaranteeing registration |
 | DOC-10 | Pseudonymous owner and protected storage reference on chain | S4/S5 passes auth UUID/path/raw digest and wrapped-key blob | Source review | PARTIAL | Correlatable metadata; wrapped key material on immutable chain |
-| DOC-11 | User download/decrypt/preview | Documents routes and full vault UI inspected | Source endpoint inventory | FAIL | No document-content download or preview action |
+| DOC-11 | User download/decrypt/preview | Owner-authenticated download endpoint fetches ciphertext privately, checks encrypted and original hashes, decrypts server-side, returns attachment; vault download action added | Source review only; no API/storage round trip | PARTIAL | Preview absent; runtime authorization, hash-tamper, download and browser behavior not tested |
 | DOC-12 | Replace creates new version; view immutable history | S5 chaincode update only, no vault replace UI/route | Source trace | FAIL | End-user version lifecycle absent |
-| DOC-13 | Revoke denies access and updates blockchain; expiry/deletion | S4 revoke changes DB only; verify has no status guard | Source trace | FAIL | No on-chain revocation; no complete expiry/deletion flow |
-| DOC-14 | View proofs/versions/access history and accurate separate indicators | Vault upload/details/verify/revoke only | Source interface review | PARTIAL | Missing history/download/version buttons; verify uses blockchain flag alone |
+| DOC-13 | Revoke denies access and updates blockchain; expiry/deletion | S4 verify now rejects non-active records before content checks; revoke remains DB-only | Source review; no revoked-document API test | PARTIAL | On-chain revocation, download authorization and expiry/deletion flow remain missing |
+| DOC-14 | View proofs/versions/access history and accurate separate indicators | Vault has upload/details/download/verify/revoke; result now requires full integrityStatus | Source review only | PARTIAL | Proof history/version UI missing; no browser test |
 | DOC-15 | Atomic upload/storage/DB/chain failure recovery and audit | S4 storage→chain→DB; access log exceptions swallowed | Source failure-path review | PARTIAL | Orphaned objects/chain records possible; no compensation demonstrated |
 
 ## G. Blockchain, ledger and QR (15 items)
@@ -179,7 +179,7 @@ All per-role login/dashboard/navigation/record/API/RLS/session/history tests bel
 | HEALTH-07 | Claim tracking/preauthorization/settlement/TMS adapter | Claims components and table | Inventory only | PARTIAL | Synthetic tracking; authorized TMS/preauth/settlement not established |
 | HEALTH-08 | Grievance registration | S7/T3 | INSERT privilege false | FAIL | Current client insert blocked |
 | HEALTH-09 | Grievance tracking/CGRMS/resolution/notifications | Tracking component/table | Inventory only | PARTIAL | No authorized CGRMS case lifecycle validated |
-| HEALTH-10 | ABHA link/create/unlink server proof | S7 direct upsert status=verified; owner-only CRUD policy | Source + live policy review | FAIL | Owner can upsert verified link without consuming OTP server-side |
+| HEALTH-10 | ABHA link/create/unlink server proof | Edge action now consumes caller-bound OTP, checks beneficiary ownership, and writes pending/unverified status; authenticated direct INSERT/UPDATE revoked | Live grants checked; source review only | PARTIAL | No authorized ABHA provider; no edge runtime test; direct owner unlink remains allowed |
 | HEALTH-11 | Real authorized ABHA/Aadhaar identity providers | S2 synthetic hash link; synthetic ABHA wording | Source review | PARTIAL | No authorized identity binding demonstrated |
 | HEALTH-12 | SMS provider/templates/delivery | MSG91 request S2 | Source review only | NOT TESTED | Secret presence/delivery receipts not inspected; no paid SMS sent |
 | HEALTH-13 | Email/in-app notifications/alerts/templates | Supabase email forms; security alerts | Source inventory | NOT TESTED | No inbox or delivery/webhook evidence |

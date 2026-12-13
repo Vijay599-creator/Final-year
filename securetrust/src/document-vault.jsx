@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from './integrations/supabase/client';
 import { useCopy } from './lang';
-import { Upload, ShieldCheck, Loader2, FileText, XCircle, CheckCircle2 } from 'lucide-react';
+import { Upload, ShieldCheck, Loader2, FileText, XCircle, CheckCircle2, Download } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_SECURETRUST_API_URL || '';
 
@@ -16,6 +16,7 @@ export function DocumentVault({ session }) {
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState(null);
   const [revoking, setRevoking] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -105,6 +106,28 @@ export function DocumentVault({ session }) {
     }
   }
 
+  async function downloadDocument(document) {
+    setDownloading(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_BASE}/api/documents/${document.id}/download`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!response.ok) throw new Error(c.downloadFailed || c.verifyFailed);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = window.document.createElement('a');
+      link.href = url;
+      link.download = `securetrust-${document.id}.bin`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message || c.downloadFailed || c.verifyFailed);
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   async function verifyDocumentIntegrity(document) {
     setVerifying(true);
     setError('');
@@ -124,7 +147,7 @@ export function DocumentVault({ session }) {
       }
 
       setVerifyResult(result);
-      setNotice(result.blockchainVerified ? c.verifySuccess : c.verifyFailed);
+      setNotice(result.integrityStatus === 'verified' ? c.verifySuccess : c.verifyFailed);
     } catch (err) {
       console.error('Verification error:', err);
       setError(err.message || c.verifyFailed);
@@ -252,7 +275,7 @@ export function DocumentVault({ session }) {
 
           {verifyResult && (
             <p role="status">
-              {verifyResult.blockchainVerified ? (
+              {verifyResult.integrityStatus === 'verified' ? (
                 <><CheckCircle2 size={16} /> {c.verifySuccess}</>
               ) : (
                 <><XCircle size={16} /> {c.verifyFailed}</>
@@ -261,6 +284,10 @@ export function DocumentVault({ session }) {
           )}
 
           <div className="actions">
+            <button type="button" className="secondary" onClick={() => downloadDocument(selectedDocument)} disabled={downloading}>
+              {downloading ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
+              {c.downloadDocument || 'Download encrypted-vault document'}
+            </button>
             <button
               type="button"
               className="secondary"

@@ -95,6 +95,10 @@ The related policies restrict claims and grievances to beneficiary ownership. Re
 
 **Post-change assertion:** `has_table_privilege` returned true for claims INSERT, grievance INSERT, referral INSERT and referral UPDATE. No application rows were written, and no user-identity/RLS workflow was exercised. This confirms the SQL grant layer now permits the policy layer to decide; it does not prove any UI submission succeeds or all policy predicates are correct.
 
+## T8 — ABHA status-write protection
+
+Revoked `INSERT` and `UPDATE` on `public.st_abha_links` from `authenticated`. Existing SELECT/DELETE access and RLS policies were left unchanged; the server-only `service_role` retains INSERT/UPDATE. A post-change privilege query observed client INSERT=false, UPDATE=false, SELECT=true, DELETE=true, and service-role INSERT=true. No real ABHA record was written or removed.
+
 ## Not executed
 
 Browser interactions; public REST requests; real JWT identity isolation; signup; password/OTP/FIDO2/Shamir; real document objects; Fabric commits; Java/Express processes; build; unit/integration/E2E suites; dependency scanner; screenshot/axe/performance/load/restore tests. No available tool can execute those in this session. Historical conversational test output is not substituted for a current run.
@@ -102,6 +106,8 @@ Browser interactions; public REST requests; real JWT identity isolation; signup;
 ## Additional source fixes after database checks
 
 - Express Supabase staff-role resolution now requires a live `auth.sessions` + `st_staff_sessions` match, current profile access version, expiry and mobile verification, aligned to the portal's SQL role gate. The Supabase user endpoint validates the access token before the decoded `session_id` is used as a lookup value. No live staff session/API test was executed.
+- ABHA link/create now consumes OTP server-side, checks caller ownership, and persists only pending/unverified metadata. Direct authenticated INSERT/UPDATE grants were revoked. This establishes phone possession, not ABHA identity; no authorized ABDM provider or Edge runtime test exists.
+- Document verification rejects revoked records, compares file-derived hashes and database commitments to a fetched Fabric asset, and only reports verified if storage, original content, chain self-integrity, and on-chain commitments all match. An authenticated download endpoint decrypts only after matching encrypted and original hashes; the vault UI exposes a download action. File signature checks, sanitized API errors, and production local-KMS key requirements were added. None of these backend changes were executed against API/storage/Fabric tests.
 - Fabric chaincode timestamps now use proposal timestamps; asset updates omit the previous `currentHash` from the object before calculating the new hash; gateway submission reads transaction ID from the created transaction object. A chaincode version-update integrity test and fail-closed bridge unit test were added but **not executed**. These source changes are not proof of successful Fabric endorsement or commit.
 
 No destructive operation, reset, external government call or production deployment was performed.

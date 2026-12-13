@@ -110,25 +110,17 @@ export function AbhaLink({ embedded = false }) {
         return;
       }
 
-      await security('abha_verify', { mobile: profile.mobile, code: otpCode });
-
-      const { data, error: err } = await supabase
-        .from('st_abha_links')
-        .upsert({
-          beneficiary_id: beneficiaryId,
-          abha_id: abhaId.trim(),
-          abha_name: abhaName.trim() || null,
-          abha_dob: abhaDob || null,
-          abha_gender: abhaGender || null,
-          status: 'verified',
-          verified_at: new Date().toISOString(),
-        }, { onConflict: 'beneficiary_id' })
-        .select()
-        .single();
-
-      if (err) throw err;
+      const data = await security('abha_link', {
+        mobile: profile.mobile,
+        code: otpCode,
+        beneficiaryId,
+        abhaId: abhaId.trim(),
+        abhaName: abhaName.trim() || null,
+        abhaDob: abhaDob || null,
+        abhaGender: abhaGender || null,
+      });
       setExistingLink(data);
-      setNotice(c.abhaLinked);
+      setNotice(c.abhaOtpSent);
       setOtpSent(false);
       setOtpCode('');
     } catch (e) {
@@ -190,6 +182,7 @@ export function AbhaLink({ embedded = false }) {
               <ShieldCheck size={24} />
               <div>
                 <strong>{c.abhaLinkedStatus}</strong>
+                <p className="muted">{c.abhaPendingStatus}</p>
                 <p>{c.abhaIdLabel} {existingLink.abha_id}</p>
                 {existingLink.abha_name && <p>{c.abhaNameLabel} {existingLink.abha_name}</p>}
                 {existingLink.abha_dob && <p>{c.abhaDobLabel} {new Date(existingLink.abha_dob).toLocaleDateString()}</p>}

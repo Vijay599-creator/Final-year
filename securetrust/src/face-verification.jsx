@@ -27,6 +27,8 @@ export function FaceVerification({ session }) {
   const [error, setError] = useState('');
   const [providerEnabled, setProviderEnabled] = useState(null);
   const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const cameraRequestRef = useRef(0);
 
   useEffect(() => {
     loadHistory();
@@ -34,7 +36,11 @@ export function FaceVerification({ session }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => () => stopCamera(), []);
+  useEffect(() => () => {
+    cameraRequestRef.current += 1;
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+  }, []);
 
   async function loadStatus() {
     try {
@@ -67,26 +73,35 @@ export function FaceVerification({ session }) {
 
   async function startCamera() {
     setCameraError('');
+    const requestId = ++cameraRequestRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+      if (requestId !== cameraRequestRef.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
       }
+      streamRef.current = stream;
+      if (!videoRef.current) throw new Error('Camera preview is unavailable.');
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play();
       setCameraOn(true);
     } catch {
+      streamRef.current?.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+      if (videoRef.current) videoRef.current.srcObject = null;
+      setCameraOn(false);
       setCameraError(c.cameraError || 'Camera unavailable. Check browser permissions.');
     }
   }
 
   function stopCamera() {
-    if (videoRef.current?.srcObject) {
-      videoRef.current.srcObject.getTracks().forEach((track) => track.stop());
-      videoRef.current.srcObject = null;
-    }
+    cameraRequestRef.current += 1;
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
     setCameraOn(false);
   }
 
@@ -170,15 +185,13 @@ export function FaceVerification({ session }) {
 
           {cameraError && <p className="error" role="alert">{cameraError}</p>}
 
-          {cameraOn && (
-            <div className="camera-container">
-              <video ref={videoRef} autoPlay muted playsInline className="camera-preview" />
-              <div className="camera-overlay">
-                <div className="face-frame" />
-                <p className="muted">{c.positionFace}</p>
-              </div>
+          <div className="camera-container" style={{ display: cameraOn ? undefined : 'none' }}>
+            <video ref={videoRef} autoPlay muted playsInline className="camera-preview" />
+            <div className="camera-overlay">
+              <div className="face-frame" />
+              <p className="muted">{c.positionFace}</p>
             </div>
-          )}
+          </div>
 
           <div className="actions">
             {!cameraOn && (

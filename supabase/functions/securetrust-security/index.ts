@@ -441,13 +441,30 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
   });
   const role = checked(await caller.rpc('st_role'));
   if (!role) throw new RequestError(403, 'Complete operator sign-in again.');
-  if (action === 'abha_send' || action === 'abha_verify') {
+  if (action === 'abha_send' || action === 'abha_link') {
     const mobile = normalizeMobile(body.mobile);
     if (!mobile || role !== 'beneficiary') bad();
     await limit(`abha:${mobile}:${action}`, 5);
-    if (action === 'abha_send') return sendMobileOtp(mobile!, 'abha', user.id);
-    await verifyMobileOtp(mobile!, body.code, 'abha', user.id);
-    return { ok: true };
+    if (action === 'abha_send') return sendMobileOtp(mobile, 'abha', user.id);
+    if (typeof body.beneficiaryId !== 'string' || !uuid.test(body.beneficiaryId) ||
+      typeof body.abhaId !== 'string' || !/^ABHA-[A-Z0-9-]{8,20}$/i.test(body.abhaId) ||
+      (body.abhaName != null && (typeof body.abhaName !== 'string' || body.abhaName.length > 100)) ||
+      (body.abhaDob != null && (typeof body.abhaDob !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.abhaDob))) ||
+      (body.abhaGender != null && !['Female', 'Male', 'Other'].includes(body.abhaGender))) bad();
+    const owned = checked(await caller.from('st_beneficiaries').select('id').eq('id', body.beneficiaryId).eq('owner_id', user.id).maybeSingle());
+    if (!owned) bad('Beneficiary record not found.');
+    await verifyMobileOtp(mobile, body.code, 'abha', user.id);
+    const linked = checked(await db.from('st_abha_links').upsert({
+      beneficiary_id: body.beneficiaryId,
+      abha_id: body.abhaId.trim(),
+      abha_name: typeof body.abhaName === 'string' ? body.abhaName.trim() || null : null,
+      abha_dob: body.abhaDob || null,
+      abha_gender: body.abhaGender || null,
+      status: 'pending',
+      verified_at: null,
+    }, { onConflict: 'beneficiary_id' }).select('id,beneficiary_id,abha_id,abha_name,abha_dob,abha_gender,status,linked_at').single());
+    await audit(user.id, 'abha_phone_verified', linked!.id);
+    return linked;
   }
   if (action === 'card_send' || action === 'card_download') {
     if (typeof body.card !== 'string' || !uuid.test(body.card)) bad();

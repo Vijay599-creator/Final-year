@@ -18,11 +18,12 @@ const { promisify } = require('node:util');
 
 class KMSService {
   constructor() {
-    this.provider = process.env.KMS_PROVIDER || 'local'; // 'aws' or 'local'
+    this.provider = process.env.KMS_PROVIDER || 'local';
+    if (!['aws', 'local'].includes(this.provider)) throw new Error('KMS_PROVIDER must be aws or local.');
     this.awsKmsClient = null;
     this.localMasterKey = null;
     this.keyCache = new Map();
-    this.initialize();
+    this.ready = this.initialize();
   }
 
   async initialize() {
@@ -38,10 +39,6 @@ class KMSService {
       const { KMSClient } = require('@aws-sdk/client-kms');
       this.awsKmsClient = new KMSClient({
         region: process.env.AWS_REGION || 'us-east-1',
-        credentials: {
-          accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-          secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
-        },
       });
       console.log('[KMS] AWS KMS client initialized');
     } catch (error) {
@@ -51,13 +48,15 @@ class KMSService {
   }
 
   initializeLocal() {
-    // For local development: derive master key from environment or generate ephemeral
     const masterKeyHex = process.env.KMS_LOCAL_MASTER_KEY;
+    if (!masterKeyHex && process.env.NODE_ENV === 'production') {
+      throw new Error('KMS_LOCAL_MASTER_KEY is required when the local KMS provider is used in production.');
+    }
     if (masterKeyHex) {
-      this.localMasterKey = Buffer.from(masterKeyHex, 'hex');
-      if (this.localMasterKey.length !== 32) {
+      if (!/^[a-fA-F0-9]{64}$/.test(masterKeyHex)) {
         throw new Error('KMS_LOCAL_MASTER_KEY must be 32 bytes (64 hex characters)');
       }
+      this.localMasterKey = Buffer.from(masterKeyHex, 'hex');
     } else {
       // Generate ephemeral key for development (not for production)
       this.localMasterKey = crypto.randomBytes(32);
@@ -202,43 +201,36 @@ class KMSService {
    * Returns encrypted data and wrapped DEK metadata
    */
   async encryptDocument(documentBuffer, documentId, ownerId) {
-    // Generate DEK
+    await this.ready;
     const dek = await this.generateDataKey();
-
-    // Encrypt document with DEK
-    const associatedData = `securetrust-doc:${documentId}:${ownerId}`;
-    const { ciphertext } = this.encryptWithDEK(documentBuffer, dek, associatedData);
-
-    // Wrap DEK with KEK
-    const wrappedKeyInfo = await this.wrapDataKey(dek);
-
-    // Clear DEK from memory (best effort)
-    dek.fill(0);
-
-    return {
-      encryptedData: ciphertext,
-      wrappedKey: wrappedKeyInfo.wrappedKey,
-      keyId: wrappedKeyInfo.keyId,
-      algorithm: wrappedKeyInfo.algorithm,
-      encryptionVersion: 1,
-    };
+    try {
+      const associatedData = `securetrust-doc:${documentId}:${ownerId}`;
+      const { ciphertext } = this.encryptWithDEK(documentBuffer, dek, associatedData);
+      const wrappedKeyInfo = await this.wrapDataKey(dek);
+      return {
+        encryptedData: ciphertext,
+        wrappedKey: wrappedKeyInfo.wrappedKey,
+        keyId: wrappedKeyInfo.keyId,
+        algorithm: wrappedKeyInfo.algorithm,
+        encryptionVersion: 1,
+      };
+    } finally {
+      dek.fill(0);
+    }
   }
 
   /**
    * Decrypt a document using wrapped DEK
    */
   async decryptDocument(encryptedData, wrappedKeyInfo, documentId, ownerId) {
-    // Unwrap DEK
+    await this.ready;
     const dek = await this.unwrapDataKey(wrappedKeyInfo);
-
-    // Decrypt document
-    const associatedData = `securetrust-doc:${documentId}:${ownerId}`;
-    const decrypted = this.decryptWithDEK(encryptedData, dek, associatedData);
-
-    // Clear DEK from memory
-    dek.fill(0);
-
-    return decrypted;
+    try {
+      const associatedData = `securetrust-doc:${documentId}:${ownerId}`;
+      return this.decryptWithDEK(encryptedData, dek, associatedData);
+    } finally {
+      dek.fill(0);
+    }
   }
 
   /**

@@ -15,8 +15,8 @@ The [requirements matrix](audit/REQUIREMENTS_MATRIX.md) contains **150 audit ite
 | Status | Items |
 |---|---:|
 | PASS | 15 |
-| FAIL | 33 |
-| PARTIAL | 28 |
+| FAIL | 29 |
+| PARTIAL | 32 |
 | NOT TESTED | 73 |
 | NOT APPLICABLE | 1 |
 | Total | 150 |
@@ -26,10 +26,12 @@ PASS applies only to narrow observed checks, including database properties, data
 ### Principal conclusions
 
 - **Mandatory biometrics are missing.** The active face interface explicitly runs a synthetic pass/fail scenario. There is no landmark engine, EAR calculation, temporal blink state machine, backend randomized challenge validation, actual face matcher or PAD pipeline in that flow.
-- **Document lifecycle is incomplete.** Upload/encryption/metadata/verify/revoke code exists, but no user document-content download/decrypt/preview route or replacement/version-history workflow was found in the inspected vault. File bytes are not compared against blockchain commitments by the verify route.
+- **Document lifecycle is incomplete.** Authenticated integrity-checked download and vault controls were added; verify rejects revoked records and compares storage/original hashes with database and fetched Fabric commitments. Magic-byte checks and production KMS safeguards were added. Preview and replacement/version history remain absent, and source changes were not runtime tested.
 - **Write grants were restored for existing RLS-scoped workflows.** Claims and grievances now have INSERT; referrals have INSERT/UPDATE. Effective privileges were rechecked. Actual UI writes and real-user RLS isolation remain NOT TESTED.
 - **Express staff-role enforcement was aligned to the portal session gate in source.** The Supabase bridge now requires a current staff-session row, matching Auth session/access version and expiry. A fail-closed unit test was added but not executed; live API behavior remains NOT TESTED.
-- **Fabric source defects were corrected, not runtime-certified.** Endorsed timestamps now use proposal time, asset updates exclude the previous hash from the new digest, and transaction IDs are read from the transaction object. Added tests were not executed; no network commit was observed.
+- **Fabric source defects were corrected, not runtime-certified.** Endorsed timestamps use proposal time, asset updates exclude the previous hash from the new digest, transaction IDs come from the transaction object, and integrity verification submits its audit write. Added tests were not executed; no network commit was observed.
+- **ABHA write escalation was mitigated in source and live grants.** OTP is consumed server-side, beneficiary ownership is checked, and records are stored pending/unverified; direct authenticated INSERT/UPDATE was revoked. The UI now labels records unverified. This is not authorized ABHA identity verification.
+- **Camera stream handling was corrected in source.** The video element is mounted before access, active tracks are stopped on errors/stop/unmount, and pending permission requests are cancelled. Browser permission behavior was not tested.
 - **Optimization is not demonstrated.** No genetic/evolutionary implementation was found in the searched source languages. No classification evaluation dataset or valid Kappa result exists for the synthetic scenario flow.
 - **One database hardening issue was fixed and retested.** Unnecessary TRUNCATE/TRIGGER/REFERENCES grants on six tables were revoked from authenticated without changing rows or existing CRUD policies.
 
@@ -218,9 +220,9 @@ Priority missing/partial requirements include:
 - Working operator passkey enrollment/login and consistent staff sessions across Express/RLS.
 - Server-authorized identity proofs rather than client booleans/profile completeness.
 - Claims/grievance/referral validated write paths; real preauthorization/settlement/resolution.
-- Server-enforced ABHA OTP receipts and real authorized government adapters.
-- Full secure document lifecycle and file-vs-chain commitment checking.
-- Deterministic and verifiably committed Fabric gateway/contract flow.
+- Real authorized ABHA/Aadhaar identity-provider adapters (ABHA OTP is now only phone-possession proof; link records remain unverified).
+- Full secure document lifecycle including content download/decryption, preview, replacement/version history, and on-chain revocation; file-vs-chain comparisons were added but not exercised.
+- Runtime-verified deterministic and committed Fabric gateway/contract flow; source corrections exist but no network was available.
 - Accurate QR reuse/expiry wording. Current SQL token validity uses card expiry, not the displayed five-minute/one-verification promise.
 - A genetic/evolutionary optimization module if mandatory project scope is retained.
 - Complete UI-driven, eight-role, API/security/performance/accessibility/restore evidence.
@@ -236,15 +238,15 @@ All unexecuted findings below are clearly marked **source/catalog confirmed, exp
 | F-01 High | Six authenticated TRUNCATE/DDL grants, actual catalog/effective privilege evidence | SQL-level cross-owner deletion capability if execution surface exists; RLS cannot prevent TRUNCATE | Revoke unnecessary table-wide privileges | has_table_privilege across all public tables | Fixed; retest PASS |
 | F-02 High | Express Supabase bridge had omitted the staff session/version required by live st_role; source fix now requires both | Prior behavior could give staff API authority without portal OTP session; fix not runtime verified | Require matching current Auth session, staff-session actor/version/expiry and fail closed | Added unit test expects invalid staff sessions to resolve no role; execute staff token before/after OTP and expiry | Source fix applied; verification pending |
 | F-03 High | st_act e-KYC scores self-entered completeness; no cryptographic provider receipt | Unverified synthetic records can be treated as approved if used beyond demo | Isolate demo workflows; consume provider/session-bound verification receipts in server transaction | Direct submission without proof denied; valid one-use proof succeeds | Open |
-| F-04 High | ABHA owner CRUD policy permits verified status without OTP receipt | User can manufacture verified identity-link status | Move linking behind atomic server proof consumption; remove direct verified-field writes | Direct upsert denied; OTP-bound update accepted once | Open |
-| F-05 High | File integrity blockchain flag not compared to file commitments | Incorrect integrity assurance under metadata/storage substitution | Fetch committed asset; compare document/owner/version/both actual hashes | Substitute ciphertext or DB hashes and require explicit failure | Open |
-| F-06 High | Ephemeral KEK fallback and incomplete key lifecycle | Document data becomes unrecoverable after restart; no tested rotation | Require persistent configured KMS outside disposable mode; versioned key references | Restart/decrypt, rotate/decrypt, revoke/deny and error cleanup tests | Open |
-| F-07 Medium | Camera stream requested before video mount; no durable stream reference | Camera may remain active without usable preview/stop | Retain stream independently, mount video before attachment, cancel on unmount | Permission denied/start/stop/unmount-during-request with tracks ended | Open |
+| F-04 High | ABHA owner CRUD previously permitted verified status; client INSERT/UPDATE grants are now revoked and Edge persists pending only after consuming OTP and checking ownership | Prior direct verified-status forgery is blocked at the grant layer; no live API test | Keep verified status inaccessible without authorized provider proof | Direct PostgREST write denied; pending OTP-bound server write succeeds once | Source/privilege mitigation applied; Edge behavior not tested |
+| F-05 High | File integrity route previously trusted a chain self-hash without comparing file commitments; comparison added in source | Incorrect integrity assurance under metadata/storage substitution if source fix fails | Compare on-chain owner/storage/encrypted/original hashes and file hashes | Substitute ciphertext or DB hashes and require explicit failure | Source fix applied; tests pending |
+| F-06 High | Production now rejects local KMS without a valid configured key; AWS uses the SDK credential chain; rotation/revocation remain incomplete | Missing configured key fails startup instead of silently destroying decryptability; persistence/rotation not runtime tested | Use managed KMS and versioned persistent key references; rehearse restart/rotation/revocation | Restart/decrypt, rotate/decrypt, revoke/deny and cleanup tests | Source mitigation applied; lifecycle tests pending |
+| F-07 Medium | Camera now mounts video before getUserMedia, retains tracks, stops on stop/error/unmount and cancels pending permission | Fixes the identified lifecycle issue in source; browser/device behavior is not verified | Preserve explicit stream cleanup on every transition | Permission denied/start/stop/unmount-during-request with tracks ended | Source fix applied; browser tests pending |
 | F-08 Medium | CAPTCHA JSON exposes answer; rate lanes shared globally; differing lookup errors | Script automation, enumeration, shared-limit denial of service | Real bot protection + per-client/account limits and generic errors | Automated extraction/send abuse and multi-client quota isolation | Open |
 | F-09 Medium | Aadhaar pepper falls back to rotating service key | Broken login after key rotation; unnecessary secret coupling | Dedicated versioned identity pepper, provider-bound synthetic-only labeling | Rotation without account lookup loss | Open |
 | F-10 Medium | SQL approval remarks optional; client flags trusted | Missing accountable rejection reasons and weak proof semantics | Server validation for reasons/verification receipts | Direct blank-reason rejection must fail | Open |
-| F-11 Medium | MIME-only upload filtering; raw error.message exposed; access-log errors swallowed | Unsafe files, configuration leakage, missing access trail | Content inspection; generic errors; required audit persistence | Spoofed MIME, storage failure and audit failure tests | Open |
-| F-12 Medium | Verify accepts revoked document; DB revoke not anchored | Inconsistent lifecycle/access guarantees | Enforce status on all access and commit revocation evidence | Revoked document fetch/decrypt/verify denied or clearly archival | Open |
+| F-11 Medium | Document upload now checks signatures for allowed types; detailed API errors are hidden; access-log failures are still swallowed | Reduces simple MIME spoofing and error disclosure; archive/polyglot malware and missing audit events remain possible | Add robust file inspection and make audit persistence failures explicit with safe compensation | Spoofed MIME, malicious archive, storage failure and audit failure tests | Partial source mitigation; tests pending |
+| F-12 Medium | Revoked-state verification and download now deny inactive records; DB revoke is still not anchored | Inconsistent lifecycle/access guarantees remain for other content routes and ledger evidence | Enforce active-state checks on every content route and commit revocation evidence | Revoke synthetic document, then attempt every read/download/verify API | Source guard applied; tests pending; chain revocation absent |
 | F-13 Medium | st_check_ledger compares internal chain only | Suffix deletion/recomputation may escape verification | Trusted external head/checkpoint with retained sequence | Delete suffix in disposable DB and require checkpoint mismatch | Open |
 | F-14 Medium | Profile current-password field ignored | Claimed step-up protection absent | Real recent-password proof or remove misleading gate and enforce server Auth policy | Wrong current password rejected; right one verified | Open |
 | F-15 Low | QR UI claims five-minute/single-use while token lasts to card expiry | Users overestimate replay resistance | Implement actual short-lived one-use tokens or correct wording | Repeat token scan and expiry boundary tests | Open |
@@ -276,19 +278,18 @@ No page/API/search/file/ledger latency or concurrent-user benchmark was measured
 
 ### Preservation and applied fix
 
-- Application source code was **not modified**, so no new backend/edge deployment was triggered by source edits.
-- Prior report preserved verbatim; current source baseline supplied above remains recoverable through repository history, but Git restore was not executed.
-- Exact pre-change grant baseline saved in `audit/original/permission-baseline.md`; this is a recoverable ACL snapshot, **not a database backup**.
-- Only live configuration change: remove authenticated TRUNCATE/TRIGGER/REFERENCES from six tables. No rows deleted/updated, no table reset, no storage object changes, no paid calls, no production deployment.
-- Post-fix effective-privilege query returned zero for all three privileges across public tables. Existing ABHA CRUD/hospital public SELECT retained. No destructive TRUNCATE was executed.
+- Source code was modified for staff-session enforcement, ABHA proof handling, Fabric determinism/hash/transaction paths, document verification, file signatures, KMS startup safety, and sanitized document API errors. These changes have not been runtime tested or deployed.
+- Prior report preserved verbatim; original ACL baseline remains at `audit/original/permission-baseline.md`; neither is a full database backup.
+- Live SQL changes: removed authenticated TRUNCATE/TRIGGER/REFERENCES from six tables; granted narrow RLS-governed writes to claims/grievances/referrals; revoked authenticated INSERT/UPDATE on ABHA links so only the server can set linkage status. Privileges were rechecked. No rows were written/deleted, no reset/storage mutation/production deployment occurred.
 
 ### Remaining remediation order
 
-1. Align Express/RLS staff sessions; close ABHA proof bypass; isolate self-approved demo e-KYC from any real identity/eligibility claim.
-2. Implement and test server-bound biometrics with an authorized provider; do not promote EAR alone as PAD/identity proof.
-3. Repair deterministic Fabric hashing/timestamps/transaction submission and compare actual stored-file commitments; observe a genuine commit in isolated infrastructure.
-4. Complete safe document download/decryption/version/revocation/history and persistent KMS/failure compensation.
-5. Implement validated write services for claims/grievances/referrals; do not simply open broad table INSERT grants.
+1. Execute regression/API tests for the staff-session bridge, ABHA OTP-bound pending writes, restored RLS-limited claims/referral grants and document integrity/revocation checks.
+2. Isolate synthetic e-KYC from real identity/eligibility claims; obtain authorized government identity-provider integrations before verified status is possible.
+3. Implement and test server-bound biometrics with an authorized provider; do not promote EAR alone as PAD/identity proof.
+4. Deploy isolated Fabric test network, execute the chaincode/gateway tests, observe genuine commits, and validate updated-document hashes against actual encrypted file bytes.
+5. Complete authorized document download/decryption, preview, replacement/version history, on-chain revocation and failure compensation; validate persistent KMS recovery/rotation.
+6. Run validated UI claims/grievance/referral submissions against synthetic accounts and test cross-user/unauthorized requests; operation grants alone are not workflow proof.
 6. Fix camera ownership, operator passkey flow, Aadhaar resend, approval reasons, ignored password field, search controls and QR wording.
 7. Provide disposable role accounts, browser/test execution, approved provider sandboxes, reference screenshots, restore environment and architecture diagram; execute the 73 NOT TESTED mapped items and all stated workflow sub-tests.
 8. Re-run affected and regression suites, capture results/screenshots/commit IDs, update this matrix. Do not infer PASS from this document.
