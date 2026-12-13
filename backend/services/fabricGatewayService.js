@@ -114,8 +114,9 @@ class FabricGatewayService {
     await this.initialize();
 
     try {
-      const result = await this.contract.submitTransaction(functionName, ...args);
-      const txId = this.contract.getTransactionID();
+      const transaction = this.contract.createTransaction(functionName);
+      const txId = transaction.getTransactionId();
+      const result = await transaction.submit(...args);
 
       // Parse result if JSON
       let parsedResult = result.toString();
@@ -222,7 +223,7 @@ class FabricGatewayService {
    * Verify document integrity on blockchain
    */
   async verifyDocumentIntegrity(documentId) {
-    return this.evaluateTransaction('VerifyDocumentIntegrity', documentId);
+    return this.submitTransaction('VerifyDocumentIntegrity', documentId);
   }
 
   /**

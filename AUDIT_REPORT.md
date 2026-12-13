@@ -14,9 +14,9 @@ The [requirements matrix](audit/REQUIREMENTS_MATRIX.md) contains **150 audit ite
 
 | Status | Items |
 |---|---:|
-| PASS | 14 |
-| FAIL | 37 |
-| PARTIAL | 25 |
+| PASS | 15 |
+| FAIL | 33 |
+| PARTIAL | 28 |
 | NOT TESTED | 73 |
 | NOT APPLICABLE | 1 |
 | Total | 150 |
@@ -27,9 +27,9 @@ PASS applies only to narrow observed checks, including database properties, data
 
 - **Mandatory biometrics are missing.** The active face interface explicitly runs a synthetic pass/fail scenario. There is no landmark engine, EAR calculation, temporal blink state machine, backend randomized challenge validation, actual face matcher or PAD pipeline in that flow.
 - **Document lifecycle is incomplete.** Upload/encryption/metadata/verify/revoke code exists, but no user document-content download/decrypt/preview route or replacement/version-history workflow was found in the inspected vault. File bytes are not compared against blockchain commitments by the verify route.
-- **Live database permissions block forms.** Authenticated users lack INSERT for claims, grievances and referrals, despite client insert operations or corresponding policies.
-- **Express staff authorization is weaker than PostgreSQL authorization.** The Supabase bridge validates the Auth user then resolves a profile role, without verifying the portal staff session/version required by st_role(). This is a High-severity source-confirmed control mismatch; exploit execution is NOT TESTED.
-- **Fabric source contains blocking defects.** Wall-clock timestamps in endorsed writes are nondeterministic; transaction-ID retrieval uses the wrong SDK object; updated asset hashing includes the old currentHash but verification excludes it. No network commit was observed.
+- **Write grants were restored for existing RLS-scoped workflows.** Claims and grievances now have INSERT; referrals have INSERT/UPDATE. Effective privileges were rechecked. Actual UI writes and real-user RLS isolation remain NOT TESTED.
+- **Express staff-role enforcement was aligned to the portal session gate in source.** The Supabase bridge now requires a current staff-session row, matching Auth session/access version and expiry. A fail-closed unit test was added but not executed; live API behavior remains NOT TESTED.
+- **Fabric source defects were corrected, not runtime-certified.** Endorsed timestamps now use proposal time, asset updates exclude the previous hash from the new digest, and transaction IDs are read from the transaction object. Added tests were not executed; no network commit was observed.
 - **Optimization is not demonstrated.** No genetic/evolutionary implementation was found in the searched source languages. No classification evaluation dataset or valid Kappa result exists for the synthetic scenario flow.
 - **One database hardening issue was fixed and retested.** Unnecessary TRUNCATE/TRIGGER/REFERENCES grants on six tables were revoked from authenticated without changing rows or existing CRUD policies.
 
@@ -106,8 +106,8 @@ Scheme/sub-scheme controls in Records are not connected to the query. The search
 
 | Role | Record visibility | Workflow authority intended by inspected source | Restricted authority | Important gap |
 |---|---|---|---|---|
-| Beneficiary | Own | Enroll, own synthetic e-KYC, own cards/claims/grievance/links/vault | Others' records, review/admin | Claims/grievance writes blocked; e-KYC only completeness scoring |
-| Hospital / PMAM | Assigned | Operator verification, submit, QR, hospital referrals | ISA/SHA final decisions, admin | Express session bridge mismatch; referral grants absent |
+| Beneficiary | Own | Enroll, own synthetic e-KYC, own cards/claims/grievance/links/vault | Others' records, review/admin | Claims/grievance grants now exist; actual owner-scoped submissions untested; e-KYC only completeness scoring |
+| Hospital / PMAM | Assigned | Operator verification, submit, QR, hospital referrals | ISA/SHA final decisions, admin | Bridge source now checks portal session; referral grant configuration restored; runtime role tests remain untested |
 | CSC | Assigned | Operator verification, submit, QR | Final decisions/admin | Operator passkey flow rejects staff |
 | Agency | Assigned | Printing/handover/delivery and some submission paths | Admin/final review | Full fulfillment not executed |
 | ISA | Assigned | Review pending ISA; recommend rejection/approve to SHA; direct reject path also exists | Admin/SHA-only final approval | Business approval authority requires project clarification |
@@ -146,10 +146,10 @@ Detailed table list, executed assertions and preserved permissions: [database ev
 - All **34** public tables have RLS enabled. This is a verified configuration property, not proof all policies meet business rules.
 - `anon` public table SELECT is restricted to the empanelled hospital directory in the inspected grants. Anonymous SELECT on beneficiaries actually raised insufficient_privilege under SQL role execution.
 - `authenticated` is **not SELECT-only everywhere**. It has ABHA INSERT/UPDATE/DELETE rights. ABHA owner-only policies do not require a verified OTP receipt, so the direct verified-status write bypass remains open.
-- Claims/grievance INSERT policies exist but authenticated INSERT privileges are absent. Referral INSERT/UPDATE policies similarly lack operation grants. Do not blindly grant broad writes: validated server workflow fields and member-to-beneficiary relationships must be constrained first.
+- Claims/grievance INSERT and referral INSERT/UPDATE privileges have been granted to authenticated, matching existing owner/assignment RLS policies. Actual requests were not attempted. Claims/grievance fields still lack comprehensive database-side validation; referrals rely on the existing status trigger/policies.
 - Profile uniqueness indexes exist for mobile, username and Aadhaar hash; members have a beneficiary_id index. Cards are uniquely associated with **one household**, not one card per family member. This differs from per-member PM-JAY semantics. st_claims member_id and beneficiary_id FKs do not jointly enforce membership; future write fixes need cross-record validation.
-- Claims/grievance tables lack comprehensive database-side amount/date/status/business-field controls in inspected constraints. Owner CRUD alone does not validate a claimed clinical status.
-- Staff access in st_role() depends on st_staff_sessions, matching access_version, Auth session and permitted active-role transitions. This differs from the Express bridge.
+- Claims/grievance tables lack comprehensive database-side amount/date/status/business-field controls in inspected constraints. Their INSERT grants now permit the existing owner RLS policies to apply; no real form submission or clinical status validation was tested.
+- Staff access in st_role() depends on st_staff_sessions, matching access_version, Auth session and permitted active-role transitions. Express source now checks the corresponding staff session/version/expiry; live behavior remains untested.
 - Storage bucket is private; no client storage policies exist. This is compatible with service-only ciphertext upload, but signed URL expiry and unauthorized object HTTP access remain NOT TESTED. Bucket-level MIME/size limits are null; Express currently enforces only claimed MIME/10MB.
 - Persistence after refresh, after logout/login, pool/schema alignment, migration replay, backup/PITR configuration and restore rehearsal remain NOT TESTED.
 - Effective destructive/DDL grants were removed and retested. This is **not evidence of a public REST truncate exploit**: standard PostgREST does not expose arbitrary TRUNCATE. It is still an unnecessary dangerous SQL privilege because RLS does not govern TRUNCATE.
@@ -193,10 +193,10 @@ The PostgreSQL four-event chain passed recomputation; copied event edits/deletio
 
 ### Source-confirmed Fabric defects
 
-- `new Date().toISOString()` is used in endorsed state and audit payloads. Different peers can generate different write sets. Use the proposal transaction timestamp and deterministic serialization, then test actual multi-peer endorsement.
-- `Contract.getTransactionID()` is called after submitTransaction. The fabric-network transaction API requires a Transaction instance and getTransactionId(); recording a genuine committed ID needs a corrected submission path and network test.
-- Updated/transfer/verification records spread existing currentHash into the object before calculating its replacement; VerifyDocumentIntegrity removes that field before recalculation. Updated assets can consequently fail self-integrity verification.
-- verifyDocumentIntegrity uses evaluateTransaction even though the chaincode function emits an audit write: evaluation does not commit that audit event.
+- Endorsed chaincode state and audit timestamps now use the proposal transaction timestamp. This addresses the wall-clock nondeterminism in source; multi-peer endorsement remains untested.
+- Gateway submission now creates a Transaction and obtains `getTransactionId()` before `submit()`. The source API usage is corrected, but no SDK integration or committed network transaction was executed.
+- Updated/transfer/verification records now omit the prior currentHash before calculating a replacement. A version-update integrity test was added but not run; deployed chaincode behavior and historical-version proof remain NOT TESTED.
+- Gateway integrity verification now submits the chaincode transaction so its audit write can be committed. This source change needs network verification; no ledger commit was executed.
 - MSP authorization is organization-wide rather than owner/resource-specific inside chaincode. Gateway ownership and direct network-member rights need additional threat modeling and tests.
 
 ### Vault
@@ -234,7 +234,7 @@ All unexecuted findings below are clearly marked **source/catalog confirmed, exp
 | ID / Severity | Component and evidence | Impact | Correction | Verification needed | State |
 |---|---|---|---|---|---|
 | F-01 High | Six authenticated TRUNCATE/DDL grants, actual catalog/effective privilege evidence | SQL-level cross-owner deletion capability if execution surface exists; RLS cannot prevent TRUNCATE | Revoke unnecessary table-wide privileges | has_table_privilege across all public tables | Fixed; retest PASS |
-| F-02 High | Express Supabase bridge omits staff session/version required by live st_role | Valid Auth-only staff token may bypass OTP-session requirement on Express APIs | Verify caller JWT through equivalent st_role caller context and fail closed | Staff token before OTP, expired staff session and changed access_version must get 403 | Open |
+| F-02 High | Express Supabase bridge had omitted the staff session/version required by live st_role; source fix now requires both | Prior behavior could give staff API authority without portal OTP session; fix not runtime verified | Require matching current Auth session, staff-session actor/version/expiry and fail closed | Added unit test expects invalid staff sessions to resolve no role; execute staff token before/after OTP and expiry | Source fix applied; verification pending |
 | F-03 High | st_act e-KYC scores self-entered completeness; no cryptographic provider receipt | Unverified synthetic records can be treated as approved if used beyond demo | Isolate demo workflows; consume provider/session-bound verification receipts in server transaction | Direct submission without proof denied; valid one-use proof succeeds | Open |
 | F-04 High | ABHA owner CRUD policy permits verified status without OTP receipt | User can manufacture verified identity-link status | Move linking behind atomic server proof consumption; remove direct verified-field writes | Direct upsert denied; OTP-bound update accepted once | Open |
 | F-05 High | File integrity blockchain flag not compared to file commitments | Incorrect integrity assurance under metadata/storage substitution | Fetch committed asset; compare document/owner/version/both actual hashes | Substitute ciphertext or DB hashes and require explicit failure | Open |

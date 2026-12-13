@@ -35,11 +35,11 @@ Executed a DO block as authenticated, asserting auth.uid() is null, visible row 
 
 **Observed:** query succeeded; all assertions passed. It does NOT establish isolation between real signed-in users; an empty table can also satisfy a zero-count assertion. No fixtures were inserted to make that inference.
 
-## T3 — Write-path grant mismatch
+## T3 — Write-path grant mismatch (before remediation)
 
 Queried has_table_privilege for all public tables and executed no-row claims SELECT FOR UPDATE requiring insufficient_privilege under authenticated.
 
-**Observed:** authenticated INSERT=false for st_claims, st_grievances, st_referrals; protected claims locking/update permission denied. Related UI uses direct insert on claims and grievances. Referral INSERT/UPDATE policies exist, but operation grants do not. This proves a permission blocker even before a user-owned row could be checked. No INSERT/UPDATE on actual data was attempted.
+**Observed before remediation:** authenticated INSERT=false for st_claims, st_grievances, st_referrals; protected claims locking/update permission denied. Related UI uses direct insert on claims and grievances. Referral INSERT/UPDATE policies exist, but operation grants did not. This proves a permission blocker before an owned-row check. No INSERT/UPDATE on actual data was attempted.
 
 ## T4 — Actual PostgreSQL hash-chain recomputation
 
@@ -60,7 +60,7 @@ A DO block first checked a fixed synthetic UUID was absent. It constructed a tok
 - Correctly signed nonexistent synthetic card -> `unknown`.
 - Last signature hex digit changed -> `invalid`.
 
-**Observed:** succeeded. Neither branch writes qr_checks because it returns before finding a real card. No card fixtures created and no real records inspected. Valid/expired/revoked/unavailable cases were NOT TESTED.
+**Observed:** succeeded. Neither branch writes qr_checks because it returns before finding a real card. No card fixtures created and no real records inspected. No valid/expired/revoked/unavailable cases were tested.
 
 ## T6 — Applied least-privilege hardening and regression checks
 
@@ -83,6 +83,25 @@ Retained operation grants:
 
 RLS policies unchanged. service_role grants unchanged. No TRUNCATE statement was executed. TRUNCATE is not a standard PostgREST table CRUD operation, so the observed privilege is a database least-privilege defect, not a demonstrated public REST table-wipe exploit.
 
+## T7 — Restored least-privilege grants for existing RLS-scoped workflows
+
+Applied only these grants, leaving the pre-existing RLS policies unchanged:
+
+- `GRANT INSERT ON public.st_claims TO authenticated`
+- `GRANT INSERT ON public.st_grievances TO authenticated`
+- `GRANT INSERT, UPDATE ON public.st_referrals TO authenticated`
+
+The related policies restrict claims and grievances to beneficiary ownership. Referral insert/update policies constrain hospital role, assignment/record access, source/destination hospital and status transitions; the transition trigger remains in place. No broad UPDATE grant was added for claims or grievances. No sequences were added because these tables use UUID defaults.
+
+**Post-change assertion:** `has_table_privilege` returned true for claims INSERT, grievance INSERT, referral INSERT and referral UPDATE. No application rows were written, and no user-identity/RLS workflow was exercised. This confirms the SQL grant layer now permits the policy layer to decide; it does not prove any UI submission succeeds or all policy predicates are correct.
+
 ## Not executed
 
 Browser interactions; public REST requests; real JWT identity isolation; signup; password/OTP/FIDO2/Shamir; real document objects; Fabric commits; Java/Express processes; build; unit/integration/E2E suites; dependency scanner; screenshot/axe/performance/load/restore tests. No available tool can execute those in this session. Historical conversational test output is not substituted for a current run.
+
+## Additional source fixes after database checks
+
+- Express Supabase staff-role resolution now requires a live `auth.sessions` + `st_staff_sessions` match, current profile access version, expiry and mobile verification, aligned to the portal's SQL role gate. The Supabase user endpoint validates the access token before the decoded `session_id` is used as a lookup value. No live staff session/API test was executed.
+- Fabric chaincode timestamps now use proposal timestamps; asset updates omit the previous `currentHash` from the object before calculating the new hash; gateway submission reads transaction ID from the created transaction object. A chaincode version-update integrity test and fail-closed bridge unit test were added but **not executed**. These source changes are not proof of successful Fabric endorsement or commit.
+
+No destructive operation, reset, external government call or production deployment was performed.

@@ -40,6 +40,7 @@ async function supabaseUserFromToken(token) {
 function resolveSupabaseRole(row) {
   if (!row) return null;
   if (row.role === 'beneficiary') return 'beneficiary';
+  if (row.staff_session_valid === false) return null;
   const assigned = Array.isArray(row.assigned_roles) ? row.assigned_roles : [];
   if (row.active_role && row.active_role !== row.role && assigned.includes(row.active_role)) {
     return row.active_role;
@@ -47,15 +48,22 @@ function resolveSupabaseRole(row) {
   return row.role;
 }
 
-async function supabaseProfileRole(userId) {
-  // st_profiles lives in the public schema of the Supabase project. In
-  // postgres mode the pool's search_path is pg_catalog,securetrust, so the
-  // table must be schema-qualified. In mysql mode this bridge is disabled
-  // (guarded by SUPABASE_BRIDGE_ENABLED + dialect check in accessSession).
+async function supabaseProfileRole(userId, sessionId) {
+  // Staff role elevation requires the same live portal session enforced by st_role().
   const [[row]] = await db.execute(
-    'SELECT role, active_role, assigned_roles FROM public.st_profiles WHERE id = ?',
-    [userId]
+    `SELECT p.role, p.active_role, p.assigned_roles,
+       CASE WHEN p.role = 'beneficiary' THEN true ELSE EXISTS (
+         SELECT 1 FROM public.st_staff_sessions s
+         JOIN auth.sessions a ON a.id = s.session_id AND a.user_id = s.actor
+         WHERE s.actor = p.id AND s.version = p.access_version
+           AND s.session_id = ?::uuid AND s.expires_at > NOW()
+           AND (a.not_after IS NULL OR a.not_after > NOW())
+           AND p.mobile IS NOT NULL
+       ) END AS staff_session_valid
+     FROM public.st_profiles p WHERE p.id = ?`,
+    [sessionId || null, userId]
   );
+  if (!row || (row.role !== 'beneficiary' && !row.staff_session_valid)) return null;
   return resolveSupabaseRole(row);
 }
 
@@ -80,11 +88,12 @@ async function accessSession(token) {
     if (SUPABASE_BRIDGE_ENABLED && db.dialect === 'postgres') {
       const user = await supabaseUserFromToken(token).catch(() => null);
       if (user) {
-        const role = await supabaseProfileRole(user.id).catch(() => null);
+        const claims = jwt.decode(token);
+        const role = await supabaseProfileRole(user.id, claims?.session_id).catch(() => null);
         if (role) {
           return { user: { sub: user.id, role, via: 'supabase' } };
         }
-        return { status: 403, code: 'PROFILE_NOT_FOUND', error: 'No portal profile exists for this account.' };
+        return { status: 403, code: 'PORTAL_SESSION_REQUIRED', error: 'A valid portal staff session is required.' };
       }
     }
     if (err.name === 'TokenExpiredError') {

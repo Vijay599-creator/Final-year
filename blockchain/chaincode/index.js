@@ -27,6 +27,11 @@ function sha256(text) {
   return crypto.createHash('sha256').update(text).digest('hex');
 }
 
+function proposalTimestamp(ctx) {
+  const timestamp = ctx.stub.getTxTimestamp();
+  return new Date(Number(timestamp.seconds) * 1000 + Math.floor(Number(timestamp.nanos || 0) / 1e6)).toISOString();
+}
+
 function requireAuthorized(ctx) {
   const mspId = ctx.clientIdentity.getMSPID();
   if (mspId !== AUTHORIZED_MSP) {
@@ -58,7 +63,7 @@ async function emitAuditEvent(ctx, eventType, details) {
   const event = {
     seq,
     eventType,
-    timestamp: new Date().toISOString(),
+    timestamp: proposalTimestamp(ctx),
     previousHash,
     details,
   };
@@ -98,8 +103,8 @@ class SecureTrustAssets extends Contract {
       encryptionVersion: parseInt(encryptionVersion, 10) || 1,
       wrappedKeyReference,
       status: 'active',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: proposalTimestamp(ctx),
+      updatedAt: proposalTimestamp(ctx),
       version: 1,
       previousHash: '0'.repeat(64),
     };
@@ -121,13 +126,13 @@ class SecureTrustAssets extends Contract {
     if (!existing) throw new Error(`Document ${documentId} not found`);
 
     const updated = {
-      ...existing,
+      ...Object.fromEntries(Object.entries(existing).filter(([field]) => field !== 'currentHash')),
       encryptedHash: newEncryptedHash || existing.encryptedHash,
       originalHash: newOriginalHash || existing.originalHash,
       storageReference: newStorageReference || existing.storageReference,
       encryptionVersion: newEncryptedHash ? (existing.encryptionVersion || 1) + 1 : existing.encryptionVersion,
       wrappedKeyReference: newWrappedKeyReference || existing.wrappedKeyReference,
-      updatedAt: new Date().toISOString(),
+      updatedAt: proposalTimestamp(ctx),
       version: existing.version + 1,
       previousHash: existing.currentHash,
     };
@@ -153,9 +158,9 @@ class SecureTrustAssets extends Contract {
 
     const previousOwner = existing.ownerId;
     const updated = {
-      ...existing,
+      ...Object.fromEntries(Object.entries(existing).filter(([field]) => field !== 'currentHash')),
       ownerId: newOwnerId,
-      updatedAt: new Date().toISOString(),
+      updatedAt: proposalTimestamp(ctx),
       version: existing.version + 1,
       previousHash: existing.currentHash,
       status: 'transferred',
@@ -201,7 +206,7 @@ class SecureTrustAssets extends Contract {
       eventId,
       userId,
       eventType,
-      timestamp: new Date().toISOString(),
+      timestamp: proposalTimestamp(ctx),
       providerReference,
       verificationOutcome,
       consentRecordRef,
@@ -226,10 +231,10 @@ class SecureTrustAssets extends Contract {
     if (!existing) throw new Error(`Event ${eventId} not found`);
 
     const updated = {
-      ...existing,
+      ...Object.fromEntries(Object.entries(existing).filter(([field]) => field !== 'currentHash')),
       verificationOutcome: newOutcome,
       providerReference: newProviderReference || existing.providerReference,
-      updatedAt: new Date().toISOString(),
+      updatedAt: proposalTimestamp(ctx),
       version: (existing.version || 1) + 1,
       previousHash: existing.currentHash,
     };

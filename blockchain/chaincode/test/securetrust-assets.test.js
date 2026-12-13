@@ -47,6 +47,10 @@ class MemoryStub {
   async setEvent(name, payload) {
     this.events.push({ name, payload: payload.toString() });
   }
+
+  getTxTimestamp() {
+    return { seconds: 1765584000, nanos: 0 };
+  }
 }
 
 function makeContext(stub) {
@@ -137,6 +141,17 @@ describe('SecureTrustAssets chaincode', () => {
 
   test('reports chaincode version', async () => {
     assert.equal(await contract.GetVersion(ctx), '1.0');
+  });
+
+  test('document versions retain a verifiable current hash', async () => {
+    await contract.RegisterDocument(
+      ctx, 'doc-versioned', 'user-456', 'identity_document',
+      'a'.repeat(64), 'b'.repeat(64), 'p', 'AES-256-GCM', '1', 'k'
+    );
+    await contract.UpdateDocumentVersion(ctx, 'doc-versioned', 'c'.repeat(64), 'd'.repeat(64), 'p2', 'k2');
+    const verified = JSON.parse(await contract.VerifyDocumentIntegrity(ctx, 'doc-versioned'));
+    assert.equal(verified.integrityVerified, true);
+    assert.equal(verified.version, 2);
   });
 
   test('audit events form a hash chain', async () => {
