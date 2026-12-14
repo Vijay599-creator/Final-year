@@ -85,15 +85,15 @@ RLS policies unchanged. service_role grants unchanged. No TRUNCATE statement was
 
 ## T7 — Restored least-privilege grants for existing RLS-scoped workflows
 
-Applied only these grants, leaving the pre-existing RLS policies unchanged:
+Initially restored operations using table-level grants, then narrowed them immediately to column-level least privilege, preserving the existing RLS policies:
 
-- `GRANT INSERT ON public.st_claims TO authenticated`
-- `GRANT INSERT ON public.st_grievances TO authenticated`
-- `GRANT INSERT, UPDATE ON public.st_referrals TO authenticated`
+- Claims INSERT only on `beneficiary_id, member_id, claim_type, hospital_name, hospital_id, admission_date, discharge_date, amount_claimed, remarks, claim_reference`.
+- Grievance INSERT only on `beneficiary_id, category, subject, description, priority`.
+- Referral INSERT only on `beneficiary_id, from_hospital_id, to_hospital_id, reason`; UPDATE only on `status`.
 
-The related policies restrict claims and grievances to beneficiary ownership. Referral insert/update policies constrain hospital role, assignment/record access, source/destination hospital and status transitions; the transition trigger remains in place. No broad UPDATE grant was added for claims or grievances. No sequences were added because these tables use UUID defaults.
+The related policies restrict claims/grievances to beneficiary ownership. Referral policies constrain hospital role, assignment/record access, source/destination hospital and status transitions; the transition trigger remains in place. No sequence grants were needed because IDs use UUID defaults.
 
-**Post-change assertion:** `has_table_privilege` returned true for claims INSERT, grievance INSERT, referral INSERT and referral UPDATE. No application rows were written, and no user-identity/RLS workflow was exercised. This confirms the SQL grant layer now permits the policy layer to decide; it does not prove any UI submission succeeds or all policy predicates are correct.
+**Post-change column privilege assertion:** allowed claim beneficiary INSERT=true, claim amount_approved/status INSERT=false; allowed grievance subject INSERT=true, resolution/status INSERT=false; allowed referral reason INSERT=true and status UPDATE=true; referral creator INSERT/UPDATE=false. No application rows were written; no user-identity/RLS workflow was exercised. These catalog assertions prove reserved fields are not grantable through the client role, but do not prove the forms succeed.
 
 ## T8 — ABHA status-write protection
 

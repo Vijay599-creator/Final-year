@@ -14,9 +14,9 @@ The [requirements matrix](audit/REQUIREMENTS_MATRIX.md) contains **150 audit ite
 
 | Status | Items |
 |---|---:|
-| PASS | 15 |
+| PASS | 14 |
 | FAIL | 29 |
-| PARTIAL | 32 |
+| PARTIAL | 33 |
 | NOT TESTED | 73 |
 | NOT APPLICABLE | 1 |
 | Total | 150 |
@@ -27,7 +27,7 @@ PASS applies only to narrow observed checks, including database properties, data
 
 - **Mandatory biometrics are missing.** The active face interface explicitly runs a synthetic pass/fail scenario. There is no landmark engine, EAR calculation, temporal blink state machine, backend randomized challenge validation, actual face matcher or PAD pipeline in that flow.
 - **Document lifecycle is incomplete.** Authenticated integrity-checked download and vault controls were added; verify rejects revoked records and compares storage/original hashes with database and fetched Fabric commitments. Magic-byte checks and production KMS safeguards were added. Preview and replacement/version history remain absent, and source changes were not runtime tested.
-- **Write grants were restored for existing RLS-scoped workflows.** Claims and grievances now have INSERT; referrals have INSERT/UPDATE. Effective privileges were rechecked. Actual UI writes and real-user RLS isolation remain NOT TESTED.
+- **Column-scoped grants were restored for existing RLS-scoped workflows.** Claims/grievances can insert only submission fields; referrals can insert submission fields and update status only. Catalog checks confirmed protected approval/status/creator fields are not writable. UI writes and real-user RLS behavior remain NOT TESTED.
 - **Express staff-role enforcement was aligned to the portal session gate in source.** The Supabase bridge now requires a current staff-session row, matching Auth session/access version and expiry. A fail-closed unit test was added but not executed; live API behavior remains NOT TESTED.
 - **Fabric source defects were corrected, not runtime-certified.** Endorsed timestamps use proposal time, asset updates exclude the previous hash from the new digest, transaction IDs come from the transaction object, and integrity verification submits its audit write. Added tests were not executed; no network commit was observed.
 - **ABHA write escalation was mitigated in source and live grants.** OTP is consumed server-side, beneficiary ownership is checked, and records are stored pending/unverified; direct authenticated INSERT/UPDATE was revoked. The UI now labels records unverified. This is not authorized ABHA identity verification.
@@ -148,9 +148,9 @@ Detailed table list, executed assertions and preserved permissions: [database ev
 - All **34** public tables have RLS enabled. This is a verified configuration property, not proof all policies meet business rules.
 - `anon` public table SELECT is restricted to the empanelled hospital directory in the inspected grants. Anonymous SELECT on beneficiaries actually raised insufficient_privilege under SQL role execution.
 - `authenticated` is **not SELECT-only everywhere**. It has ABHA INSERT/UPDATE/DELETE rights. ABHA owner-only policies do not require a verified OTP receipt, so the direct verified-status write bypass remains open.
-- Claims/grievance INSERT and referral INSERT/UPDATE privileges have been granted to authenticated, matching existing owner/assignment RLS policies. Actual requests were not attempted. Claims/grievance fields still lack comprehensive database-side validation; referrals rely on the existing status trigger/policies.
+- Column-level claims/grievance INSERT and referral INSERT/status UPDATE rights now match existing owner/assignment RLS policies. Approval/status/creator columns are denied to authenticated. Actual requests were not attempted. Claims/grievance business validation remains incomplete; referrals rely on the existing transition trigger/policies.
 - Profile uniqueness indexes exist for mobile, username and Aadhaar hash; members have a beneficiary_id index. Cards are uniquely associated with **one household**, not one card per family member. This differs from per-member PM-JAY semantics. st_claims member_id and beneficiary_id FKs do not jointly enforce membership; future write fixes need cross-record validation.
-- Claims/grievance tables lack comprehensive database-side amount/date/status/business-field controls in inspected constraints. Their INSERT grants now permit the existing owner RLS policies to apply; no real form submission or clinical status validation was tested.
+- Claims/grievance tables lack comprehensive database-side amount/date/business-field controls in inspected constraints. Column-limited INSERT grants allow only submitted fields while status and approval values remain inaccessible; no real form submission or clinical status validation was tested.
 - Staff access in st_role() depends on st_staff_sessions, matching access_version, Auth session and permitted active-role transitions. Express source now checks the corresponding staff session/version/expiry; live behavior remains untested.
 - Storage bucket is private; no client storage policies exist. This is compatible with service-only ciphertext upload, but signed URL expiry and unauthorized object HTTP access remain NOT TESTED. Bucket-level MIME/size limits are null; Express currently enforces only claimed MIME/10MB.
 - Persistence after refresh, after logout/login, pool/schema alignment, migration replay, backup/PITR configuration and restore rehearsal remain NOT TESTED.
