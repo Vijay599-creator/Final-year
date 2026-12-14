@@ -276,6 +276,8 @@ No page/API/search/file/ledger latency or concurrent-user benchmark was measured
 | Authorized pilot | FAIL | High-severity controls and real identity/provider dependencies unresolved |
 | Production | FAIL | No operational/security/restore/performance acceptance; incomplete mandatory functionality |
 
+A root `vercel.json` was added to build the SecureTrust Vite bundle from `securetrust/dist` and route client-side page URLs to the SPA entrypoint, while leaving `/api` paths out of that fallback. This configuration has not been deployed or validated by Vercel. It addresses SPA deep-link 404s only; it cannot fix the separate HTTP 400 repository-import failure, and it does not deploy the Express, Java, database or storage services.
+
 ### Preservation and applied fix
 
 - Source code was modified for staff-session enforcement, ABHA proof handling, Fabric determinism/hash/transaction paths, document verification, file signatures, KMS startup safety, and sanitized document API errors. These changes have not been runtime tested or deployed.
