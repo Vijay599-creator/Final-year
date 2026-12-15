@@ -42,3 +42,6 @@ Thumbs.db
 /playwright-report/
 /playwright/.cache/
 .last-run.json
+
+.vercel
+.env*
