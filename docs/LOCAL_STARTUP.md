@@ -40,9 +40,10 @@ Prepare both schemas in **the same** disposable PostgreSQL database. Apply the S
 | --- | --- |
 | `SECURETRUST_DB_ENGINE` | `postgres` |
 | `SECURETRUST_POSTGRES_URL` | A private PostgreSQL connection URL for the same database used by BIS |
-| `BIS_AUDIT_SCHEMA` | `bis` |
+| `BIS_AUDIT_URL` | `http://127.0.0.1:3001/api/audit/workflow-events` |
+| `BIS_GATEWAY_SECRET` | The same dedicated 32-byte hexadecimal secret in Java and Express |
 
-For non-disposable environments, use certificate-verified PostgreSQL connections and separate the migration and application roles. Grant the Express runtime access to the SecureTrust tables it uses, keeping `audit_log` and `audit_blocks` append-only. The bridge also needs schema usage, select access to `bis.workflow_audit_outbox`, and update access to its `anchored_at` column. Both services must share the dedicated BIS gateway secret. PostgreSQL connections use UTC; keep the system clocks synchronized. Use a separately scoped retention job before deployment because the MySQL scheduled cleanup event does not carry over.
+For non-disposable environments, use certificate-verified PostgreSQL connections and separate migration and application roles. Keep `audit_log` and `audit_blocks` append-only. Java retries pending outbox events until Express accepts them; Express stores each event in its audit ledger idempotently, then Java marks the outbox row anchored. The Java service no longer needs direct access to the Express database. PostgreSQL connections use UTC; keep system clocks synchronized. Use a separately scoped retention job before deployment because the MySQL scheduled cleanup event does not carry over.
 
 Omit `SECURETRUST_DB_ENGINE` to keep the existing MySQL runtime. Do not mix PostgreSQL BIS with MySQL SecureTrust in unified mode. Schema initialization is not a data import.
 

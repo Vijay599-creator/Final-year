@@ -55,14 +55,14 @@ Import that file as `QR_HMAC_SECRET` through the secret manager's file or stdin 
 
 ## Combined website
 
-The unified build serves the BIS frontend at `/` and uses the existing SecureTrust and BIS APIs. Configure both schemas on the same MySQL instance so delivery of workflow proofs to the SecureTrust audit ledger can commit in one transaction. Keep separate runtime database users. Back up existing databases before any approved migration. BIS Flyway adds the account links, card verification tokens, audit queue and security signals in V11–V13. [SecureTrust setup](../README.md#quick-start) · [BIS database setup](../task-2-bis/README.md#run-the-current-slice)
+The unified local build serves the BIS frontend at `/` and uses the existing SecureTrust and BIS APIs. The Java transactional outbox now delivers workflow proofs to Express over the authenticated audit endpoint; the services no longer need direct access to the same database. Keep separate runtime database users and back up databases before approved migrations. BIS Flyway adds account links, card verification tokens, the audit outbox and security signals in V11–V13. [SecureTrust setup](../README.md#quick-start) · [BIS database setup](../task-2-bis/README.md#run-the-current-slice)
 
 ```bash
 (cd frontend && npm ci)
 (cd task-2-bis/frontend && npm ci && VITE_UNIFIED_PORTAL=true npm run build)
 ```
 
-Generate two independent 32-byte hexadecimal secrets and load them from a private source. Use `BIS_GATEWAY_SECRET` in both backends. Supply `BIS_CARD_QR_SECRET` only to BIS. SecureTrust still uses its own `QR_HMAC_SECRET`. Grant the Express user `SELECT` and column-level `UPDATE (anchored_at)` on the BIS `workflow_audit_outbox` table in addition to its existing ledger grants. Set `BIS_AUDIT_SCHEMA` to the actual BIS schema name in the Express environment.
+Generate independent 32-byte hexadecimal secrets and load them from a private source. Use `BIS_GATEWAY_SECRET` in both services. Supply `BIS_CARD_QR_SECRET` only to BIS; SecureTrust uses its own `QR_HMAC_SECRET`. Configure Java's `BIS_AUDIT_URL` to the Express `/api/audit/workflow-events` endpoint and `BIS_AUDIT_INTEGRITY_URL` to `/api/audit/workflow-integrity`. Java retries outbox events until Express accepts them.
 
 With the BIS database and signing variables loaded and Java 21 selected, start Java on loopback.
 

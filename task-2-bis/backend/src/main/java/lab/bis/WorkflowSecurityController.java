@@ -28,7 +28,7 @@ class WorkflowSecurityController {
     private final HttpRequest integrityRequest;
 
     WorkflowSecurityController(JdbcClient database, CaseReviewService cases, ObjectMapper json,
-        @Value("${bis.gateway.secret:}") String secret, @Value("${bis.audit.url:}") String auditUrl,
+        @Value("${bis.gateway.secret:}") String secret, @Value("${bis.audit.integrity-url:}") String auditUrl,
         @Value("${bis.audit.port:3001}") int port) {
         this.database = database;
         this.cases = cases;

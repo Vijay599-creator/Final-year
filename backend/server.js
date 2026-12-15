@@ -130,10 +130,7 @@ app.use('/api/beneficiary', beneficiaryRoutes);
 app.use('/api/operator', operatorRoutes);
 app.use('/api/qr', qrRoutes);
 app.use('/api/roles', rolesRoutes);
-if (unified) {
-  const { startBisAuditBridge } = require('./services/bisAuditBridge');
-  startBisAuditBridge(app, process.env.BIS_GATEWAY_SECRET, process.env.BIS_AUDIT_SCHEMA);
-} else if (process.env.BIS_BACKEND_URL && process.env.BIS_GATEWAY_SECRET) {
+if (bisBackendTarget && process.env.BIS_GATEWAY_SECRET) {
   const { mountBisAuditIntegrity } = require('./services/bisAuditBridge');
   mountBisAuditIntegrity(app, process.env.BIS_GATEWAY_SECRET);
 }

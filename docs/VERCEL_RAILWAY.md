@@ -13,13 +13,13 @@ Configure the Express service with the variables in [`backend/.env.vercel.exampl
 1. Create a Railway project and provision a MySQL 8 service. Keep MySQL private; use its private hostname from the Java service. Create distinct migration and runtime database users with least privilege. Do not expose database credentials in source control or a public URL.
 2. Create a Railway service from this repository with root directory `task-2-bis/backend`. Railway will build its `Dockerfile` and use `railway.toml`. Attach a persistent volume only if your selected Railway MySQL deployment requires one; use Railway's managed database guidance for backups and recovery.
 3. Add Java service variables using [`task-2-bis/backend/.env.railway.example`](../task-2-bis/backend/.env.railway.example). Set `BIS_DB_URL` to the private MySQL JDBC address with TLS appropriate to the selected Railway MySQL endpoint, and set the database credentials in Railway's secret variable UI. `BIS_GATEWAY_SECRET` must match Express. Generate a separate `BIS_CARD_QR_SECRET`; do not reuse the gateway or SecureTrust signing key.
-4. Set `BIS_AUDIT_URL` to the final Vercel domain plus `/api/audit/workflow-integrity` (no trailing ambiguity). Set `BIS_CONTEXT_PATH=/bis`: Express preserves the `/bis/api/*` path when proxying, and Spring strips its `/bis` context before dispatching to the existing `/api/*` controllers.
+4. Set `BIS_AUDIT_URL` to the final Vercel domain plus `/api/audit/workflow-events` and `BIS_AUDIT_INTEGRITY_URL` to `/api/audit/workflow-integrity`. Set `BIS_CONTEXT_PATH=/bis`: Express preserves the `/bis/api/*` path when proxying, and Spring strips its `/bis` context before dispatching to the existing `/api/*` controllers.
 5. Deploy the service, apply/verify the existing Flyway migrations against an approved disposable/staging database first, and confirm the app listens on Railway's `PORT` and `0.0.0.0`. The current application has no dedicated unauthenticated health route; do not configure a guessed health-check path.
 6. Copy the actual HTTPS Java service URL into Vercel's `BIS_BACKEND_URL`. Copy the actual Vercel API URL into Railway's `BIS_AUDIT_URL`. Configure the same gateway secret in both services using the secret store only.
 
 ## Local development
 
-The existing localhost behavior remains the default. Express uses `BIS_BACKEND_PORT` when `BIS_BACKEND_URL` is absent; Java audit integrity uses `BIS_AUDIT_PORT` when `BIS_AUDIT_URL` is absent. The BIS Vite proxy accepts `PMJAY_GATEWAY_URL` and falls back to the prior local gateway port. See the app's local startup documentation for database and signing-key setup.
+The existing localhost behavior remains the default. Express uses `BIS_BACKEND_PORT` when `BIS_BACKEND_URL` is absent. Java's audit worker and integrity check use `BIS_AUDIT_PORT` when their respective URLs are absent. The BIS Vite proxy accepts `PMJAY_GATEWAY_URL` and falls back to the prior local gateway port. See the local startup documentation for database and signing-key setup.
 
 ## Required verification before production
 
@@ -31,7 +31,7 @@ After the real URLs are set, test from the deployed services—not just from a d
 - Verify Java can reach the Vercel workflow-integrity audit endpoint and that its response reflects the expected audit chain. Check event persistence and audit visibility after representative BIS actions.
 - Rehearse migrations, backups, restore, database permissions, TLS, and rollback before any real data is used.
 
-The current audit bridge was designed for a unified same-database deployment and includes an Express polling loop. Vercel serverless instances do not provide a durable background worker, and this split Vercel/Railway topology places Java/MySQL separately from the Express persistence layer. Therefore end-to-end BIS audit event delivery/anchoring is **not established by these deployment files**. Validate or redesign that delivery for this topology before declaring production ready; do not rely on a Vercel timer or infer success from an HTTP health response.
+BIS workflow events remain in Java/MySQL's transactional outbox until a persistent Spring Boot scheduled worker delivers them to Express via `BIS_AUDIT_URL`. Express verifies the shared gateway secret, appends the event to its own audit ledger, and responds idempotently; Java marks the outbox row anchored only after a successful response. Failed deliveries remain pending and retry after service recovery. This removes the Vercel-side polling worker and makes delivery at-least-once with idempotent ingestion. The implementation is not yet validated against provisioned Railway/Vercel services or real database schemas, so cross-service delivery, audit verification, restart/retry behavior, and concurrent deliveries must still be tested before production readiness can be assessed.
 
 ## Readiness status
 

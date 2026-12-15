@@ -3,7 +3,6 @@
 const assert = require('node:assert/strict');
 const { randomBytes, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
-const { setTimeout: delay } = require('node:timers/promises');
 const { test } = require('node:test');
 const { postgresStatement } = require('../config/postgresPool');
 
@@ -13,15 +12,17 @@ test('translates bound parameters and uses a fresh clock without changing litera
   assert.throws(() => postgresStatement('SELECT ?', []), /parameter count/);
 });
 
-test('PostgreSQL readiness, registration, serialized ledger writes and BIS anchoring', {
+test('PostgreSQL readiness, registration, serialized ledger writes and BIS audit ingestion', {
   skip: process.env.PMJAY_TEST_POSTGRES !== '1',
   timeout: 30_000,
 }, async (t) => {
   const url = new URL(process.env.SECURETRUST_POSTGRES_URL);
   assert.equal(url.hostname, '127.0.0.1');
   assert.equal(url.pathname, '/securetrust_ci');
+  const bisSecret = randomBytes(32).toString('hex');
   Object.assign(process.env, {
     NODE_ENV: 'test', PORT: '0', BIND_HOST: '127.0.0.1', SECURETRUST_DB_ENGINE: 'postgres',
+    BIS_BACKEND_URL: 'http://127.0.0.1:8090', BIS_GATEWAY_SECRET: bisSecret,
     WEBAUTHN_RP_ID: 'localhost', WEBAUTHN_ORIGINS: 'http://localhost:5173',
     JWT_ACCESS_SECRET: randomBytes(32).toString('hex'), QR_HMAC_SECRET: randomBytes(32).toString('hex'),
   });
@@ -97,24 +98,14 @@ test('PostgreSQL readiness, registration, serialized ledger writes and BIS ancho
 
   const requestId = randomUUID();
   const eventId = randomUUID();
-  await db.execute(`INSERT INTO bis.requests (reference, member_id, family_id, submitted_by, kind, status)
-    VALUES (?, 1, 1, 1, 'BENEFICIARY_EKYC', 'PENDING_ISA')`, [requestId]);
-  await db.execute('INSERT INTO bis.workflow_audit_outbox (id, request_ref, event_type) VALUES (?, ?, ?)',
-    [eventId, requestId, 'synthetic_bis_event']);
-  const stop = require('../services/bisAuditBridge').startBisAuditBridge(require('express')(),
-    randomBytes(32).toString('hex'), 'bis');
-  try {
-    let anchored = false;
-    for (let i = 0; i < 50 && !anchored; i++) {
-      await delay(100);
-      const [[row]] = await db.execute('SELECT anchored_at FROM bis.workflow_audit_outbox WHERE id = ?', [eventId]);
-      anchored = Boolean(row.anchored_at);
-    }
-    assert.equal(anchored, true);
-    const [[row]] = await db.execute('SELECT event_id FROM audit_blocks WHERE event_id = ?', [eventId]);
-    assert.equal(row?.event_id, eventId);
-    assert.equal((await ledger.verifyAuditChain()).isValid, true);
-  } finally {
-    stop();
-  }
+  const event = { id: eventId, requestReference: requestId, eventType: 'synthetic_bis_event' };
+  const delivery = () => fetch(`${origin}/api/audit/workflow-events`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bis-Gateway-Secret': secret },
+    body: JSON.stringify(event),
+  });
+  assert.equal((await delivery()).status, 202);
+  assert.equal((await delivery()).status, 202);
+  const [[row]] = await db.execute('SELECT event_id FROM audit_blocks WHERE event_id = ?', [eventId]);
+  assert.equal(row?.event_id, eventId);
+  assert.equal((await ledger.verifyAuditChain()).isValid, true);
 });
