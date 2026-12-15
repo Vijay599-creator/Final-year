@@ -99,12 +99,14 @@ test('PostgreSQL readiness, registration, serialized ledger writes and BIS audit
   const requestId = randomUUID();
   const eventId = randomUUID();
   const event = { id: eventId, requestReference: requestId, eventType: 'synthetic_bis_event' };
-  const delivery = () => fetch(`${origin}/api/audit/workflow-events`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bis-Gateway-Secret': secret },
-    body: JSON.stringify(event),
+  const delivery = (payload = event, token = bisSecret) => fetch(`${origin}/api/audit/workflow-events`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bis-Gateway-Secret': token },
+    body: JSON.stringify(payload),
   });
+  assert.equal((await delivery(event, 'wrong-secret')).status, 403);
   assert.equal((await delivery()).status, 202);
   assert.equal((await delivery()).status, 202);
+  assert.equal((await delivery({ ...event, eventType: 'different_event' })).status, 409);
   const [[row]] = await db.execute('SELECT event_id FROM audit_blocks WHERE event_id = ?', [eventId]);
   assert.equal(row?.event_id, eventId);
   assert.equal((await ledger.verifyAuditChain()).isValid, true);

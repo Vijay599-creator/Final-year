@@ -62,6 +62,7 @@ class WorkflowAuditDelivery {
                         .param("id", event.id()).update();
                 } else {
                     logger.warn("Workflow audit event delivery was rejected with HTTP status {}", response.statusCode());
+                    return;
                 }
             } catch (Exception failure) {
                 if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
