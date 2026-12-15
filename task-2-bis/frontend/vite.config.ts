@@ -7,6 +7,7 @@ const unified = process.env.VITE_UNIFIED_PORTAL === 'true';
 const gateway = `http://127.0.0.1:${process.env.PMJAY_GATEWAY_PORT || '3001'}`;
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react(), tailwind()],
   resolve: { dedupe: ['react', 'react-dom'] },
   server: {

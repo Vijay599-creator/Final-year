@@ -5,14 +5,7 @@ const db = require('../config/db');
 const inTransaction = require('../config/inTransaction');
 const ledger = require('./blockchainAuditService');
 
-function startBisAuditBridge(app, secret, schema) {
-  const postgres = db.dialect === 'postgres';
-  const valid = postgres ? /^[A-Za-z0-9_]{1,63}$/ : /^[A-Za-z0-9_]{1,64}$/;
-  if (!valid.test(schema || '')) {
-    throw new Error('BIS_AUDIT_SCHEMA must identify the local BIS workflow schema.');
-  }
-  const quote = postgres ? '"' : '`';
-  const outbox = `${quote}${schema}${quote}.workflow_audit_outbox`;
+function mountBisAuditIntegrity(app, secret) {
   const expected = Buffer.from(secret);
   app.get('/api/audit/workflow-integrity', async (req, res, next) => {
     const received = Buffer.from(req.get('X-Bis-Gateway-Secret') || '');
@@ -26,6 +19,17 @@ function startBisAuditBridge(app, secret, schema) {
       return next(error);
     }
   });
+}
+
+function startBisAuditBridge(app, secret, schema) {
+  const postgres = db.dialect === 'postgres';
+  const valid = postgres ? /^[A-Za-z0-9_]{1,63}$/ : /^[A-Za-z0-9_]{1,64}$/;
+  if (!valid.test(schema || '')) {
+    throw new Error('BIS_AUDIT_SCHEMA must identify the local BIS workflow schema.');
+  }
+  const quote = postgres ? '"' : '`';
+  const outbox = `${quote}${schema}${quote}.workflow_audit_outbox`;
+  mountBisAuditIntegrity(app, secret);
 
   let working = false;
   let failed = false;
@@ -57,4 +61,4 @@ function startBisAuditBridge(app, secret, schema) {
   return () => clearInterval(timer);
 }
 
-module.exports = { startBisAuditBridge };
+module.exports = { startBisAuditBridge, mountBisAuditIntegrity };

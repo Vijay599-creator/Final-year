@@ -28,12 +28,17 @@ class WorkflowSecurityController {
     private final HttpRequest integrityRequest;
 
     WorkflowSecurityController(JdbcClient database, CaseReviewService cases, ObjectMapper json,
-        @Value("${bis.gateway.secret:}") String secret, @Value("${bis.audit.port:3001}") int port) {
+        @Value("${bis.gateway.secret:}") String secret, @Value("${bis.audit.url:}") String auditUrl,
+        @Value("${bis.audit.port:3001}") int port) {
         this.database = database;
         this.cases = cases;
         this.json = json;
-        this.integrityRequest = secret.isEmpty() ? null : HttpRequest.newBuilder(
-            URI.create("http://127.0.0.1:" + port + "/api/audit/workflow-integrity"))
+        var target = auditUrl.isBlank() ? "http://127.0.0.1:" + port + "/api/audit/workflow-integrity" : auditUrl;
+        var uri = URI.create(target);
+        if (!List.of("http", "https").contains(uri.getScheme()) || uri.getUserInfo() != null) {
+            throw new IllegalArgumentException("BIS audit URL must be HTTP(S) and must not contain credentials.");
+        }
+        this.integrityRequest = secret.isEmpty() ? null : HttpRequest.newBuilder(uri)
             .timeout(Duration.ofSeconds(3)).header("X-Bis-Gateway-Secret", secret).build();
     }
 

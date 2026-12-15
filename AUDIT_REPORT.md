@@ -276,7 +276,7 @@ No page/API/search/file/ledger latency or concurrent-user benchmark was measured
 | Authorized pilot | FAIL | High-severity controls and real identity/provider dependencies unresolved |
 | Production | FAIL | No operational/security/restore/performance acceptance; incomplete mandatory functionality |
 
-A root `vercel.json` was added to build the SecureTrust Vite bundle from `securetrust/dist` and route client-side page URLs to the SPA entrypoint, while leaving `/api` paths out of that fallback. This configuration has not been deployed or validated by Vercel. It addresses SPA deep-link 404s only; it cannot fix the separate HTTP 400 repository-import failure, and it does not deploy the Express, Java, database or storage services.
+A root `vercel.json` now defines four Vercel services (SecureTrust Vite app, Express API, legacy Vite frontend, BIS Vite frontend) and routes `/api/*`, `/bis/api/*`, `/bis/*`, then the root SPA. The BIS frontend is built with `/bis/` as its base. The Java BIS API remains external and is addressed by runtime URL settings (`BIS_BACKEND_URL` for Express and `BIS_AUDIT_URL` for Java); there are no Vercel service bindings because no server-to-server calls target an internal Vercel service. This configuration and runtime adapter have not been validated by Vercel. It cannot fix Git repository import/history errors, and does not host Java, database, storage or Fabric.
 
 ### Preservation and applied fix
 

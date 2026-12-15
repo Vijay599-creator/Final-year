@@ -94,12 +94,16 @@ app.use((req, res, next) => {
 });
 
 const unified = process.env.BIS_UNIFIED === 'true';
-if (unified && (!process.env.BIS_BACKEND_PORT || !/^[a-fA-F0-9]{64}$/.test(process.env.BIS_GATEWAY_SECRET || ''))) {
-  throw new Error('Unified portal requires BIS_BACKEND_PORT and a dedicated 32-byte hexadecimal BIS_GATEWAY_SECRET.');
+const bisBackendTarget = process.env.BIS_BACKEND_URL || (process.env.BIS_BACKEND_PORT
+  ? `http://127.0.0.1:${process.env.BIS_BACKEND_PORT}`
+  : '');
+const bisGatewayRequired = unified || Boolean(process.env.BIS_BACKEND_URL);
+if (bisGatewayRequired && (!bisBackendTarget || !/^[a-fA-F0-9]{64}$/.test(process.env.BIS_GATEWAY_SECRET || ''))) {
+  throw new Error('The BIS gateway requires a backend URL and dedicated 32-byte hexadecimal BIS_GATEWAY_SECRET.');
 }
-if (process.env.BIS_BACKEND_PORT) {
+if (bisBackendTarget) {
   const { mountBisApi } = require('./config/bisPortal');
-  mountBisApi(app, process.env.BIS_BACKEND_PORT, unified ? process.env.BIS_GATEWAY_SECRET : undefined);
+  mountBisApi(app, bisBackendTarget, process.env.BIS_GATEWAY_SECRET);
 }
 
 app.use(express.json({ limit: '500kb' }));
@@ -129,6 +133,9 @@ app.use('/api/roles', rolesRoutes);
 if (unified) {
   const { startBisAuditBridge } = require('./services/bisAuditBridge');
   startBisAuditBridge(app, process.env.BIS_GATEWAY_SECRET, process.env.BIS_AUDIT_SCHEMA);
+} else if (process.env.BIS_BACKEND_URL && process.env.BIS_GATEWAY_SECRET) {
+  const { mountBisAuditIntegrity } = require('./services/bisAuditBridge');
+  mountBisAuditIntegrity(app, process.env.BIS_GATEWAY_SECRET);
 }
 app.use('/api/audit', auditRoutes);
 app.use('/api/recovery', recoveryRoutes);

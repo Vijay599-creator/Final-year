@@ -6,9 +6,15 @@ const express = require('express');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const { accessSession } = require('../middleware/auth');
 
-function mountBisApi(app, port, secret) {
-  if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
-    throw new Error('BIS_BACKEND_PORT must be a valid port on the local machine.');
+function mountBisApi(app, target, secret) {
+  let targetUrl;
+  try {
+    targetUrl = new URL(target);
+  } catch {
+    throw new Error('BIS_BACKEND_URL must be an absolute HTTP(S) URL.');
+  }
+  if (!['http:', 'https:'].includes(targetUrl.protocol) || targetUrl.username || targetUrl.password) {
+    throw new Error('BIS_BACKEND_URL must be an absolute HTTP(S) URL without embedded credentials.');
   }
   const headers = ['x-bis-gateway-secret', 'x-bis-secure-subject', 'x-bis-secure-session', 'x-bis-secure-role'];
 
@@ -23,7 +29,7 @@ function mountBisApi(app, port, secret) {
       next(error);
     }
   }, createProxyMiddleware({
-    target: `http://127.0.0.1:${port}`,
+    target: targetUrl.origin,
     pathRewrite: (_path, req) => req.originalUrl,
     proxyTimeout: 15_000,
     timeout: 20_000,
