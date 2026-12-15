@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { createRoot } from 'react-dom/client';
 import { Header, Landing, Help, Footer } from './portal';
 import { supabase } from './integrations/supabase/client';
@@ -81,4 +82,9 @@ function App() {
   return <LangProvider lang={lang}><Header {...{lang,setLang,large,setLarge}} signedIn={!!session}/>{path==='/verify'?<Verify/>:path==='/shared-card'?<SharedCard/>:path==='/demo-card'?<DemoCardStatus/>:session&&path==='/eligibility'?<EligibilityCheck/>:session&&path==='/claims'?<ClaimsStatus/>:session&&path==='/claim-submit'?<ClaimSubmit/>:session&&path==='/grievance'?<Grievance/>:session&&path==='/grievance-track'?<GrievanceTrack/>:session&&path==='/abha'?<AbhaLink/>:session&&path==='/abha-create'?<AbhaCreate/>:session&&path==='/enroll'?<Enroll/>:path==='/help'?<Help/>:session===undefined?<main id="main" className="wrap inner-page" aria-busy="true">Loading portal…</main>:recovering&&session||path==='/reset-password'?<ResetPassword/>:path==='/recover'?<RecoverWithShares {...{session,setRecovering}}/>:session?<Workspace key={session.user.id} session={session}/>:<>{badCallback&&<p role="alert" className="wrap callback-error">This sign-in link could not be completed. Request a fresh link and use the browser tab that started the request.</p>}<Landing lang={lang}/></>}<Footer/></LangProvider>;
 }
 
-createRoot(document.getElementById('root')).render(<SessionContextProvider><App/></SessionContextProvider>);
+createRoot(document.getElementById('root')).render(
+  <SessionContextProvider>
+    <App />
+    <Analytics />
+  </SessionContextProvider>
+);

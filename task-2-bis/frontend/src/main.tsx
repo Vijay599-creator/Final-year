@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CircleHelp, LogOut, ShieldCheck } from 'lucide-react';
@@ -185,5 +186,10 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <BrowserRouter basename={import.meta.env.BASE_URL}><App /></BrowserRouter>,
+  <BrowserRouter basename={import.meta.env.BASE_URL}>
+    <>
+      <App />
+      <Analytics />
+    </>
+  </BrowserRouter>,
 );
