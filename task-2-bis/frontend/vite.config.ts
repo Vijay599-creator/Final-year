@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 
 const unified = process.env.VITE_UNIFIED_PORTAL === 'true';
-const gateway = `http://127.0.0.1:${process.env.PMJAY_GATEWAY_PORT || '3001'}`;
+const gateway = process.env.PMJAY_GATEWAY_URL || `http://127.0.0.1:${process.env.PMJAY_GATEWAY_PORT || '3001'}`;
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/',
