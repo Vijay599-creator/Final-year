@@ -455,7 +455,7 @@ export function Workspace({ session }) {
               <section className="panel">
                 <span className="pill">{c.wsTestEnv}</span>
                 <h2>{c.wsWelcome}</h2>
-                <p>{c.wsSignedInAs} {role === 'beneficiary' ? c.wsBeneficiaryOtp : session.user.email}</p>
+                <p>{c.wsSignedInAs} {role === 'beneficiary' ? c.wsBeneficiary : session.user.email}</p>
                 {['hospital', 'csc'].includes(role) && !operatorVerified && <p className="field-note">{c.wsCompleteOpEkyc}</p>}
                 <div className="actions">
                   {tabs.slice(1, 4).map(([key, label]) => <button className="secondary" key={key} onClick={() => go(key)}>{label}<ArrowRight size={16} /></button>)}

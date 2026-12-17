@@ -3,7 +3,7 @@ import { startAuthentication,startRegistration } from '@simplewebauthn/browser';
 import { acceptSession,security,securityError } from './security-api';
 import { FaceTrial } from './face-trial';
 
-export function AlternativeSignIn({label='Sign in with a passkey'}) {
+export function AlternativeSignIn({label='Sign in with a passkey',primary=false,waitingLabel='Waiting for passkey…',recoveryLabel='Recover with shares'}) {
   const [busy,setBusy]=useState(false);const [message,setMessage]=useState('');
   async function signIn() {
     setBusy(true);setMessage('');
@@ -14,7 +14,7 @@ export function AlternativeSignIn({label='Sign in with a passkey'}) {
       await acceptSession(await security('authenticate_finish',{ticket,response}));
     } catch(error){setMessage(securityError(error));}finally{setBusy(false);}
   }
-  return <div className="alternative-signin"><button className="secondary" type="button" onClick={signIn} disabled={busy}>{busy?'Waiting for passkey…':label}</button><a href="/recover">Recover with shares</a>{message&&<p className="error" role="alert">{message}</p>}</div>;
+  return <div className="alternative-signin"><button className={primary?"primary bis-passkey-button":"secondary"} type="button" onClick={signIn} disabled={busy}>{busy?waitingLabel:label}</button><a href="/recover">{recoveryLabel}</a>{message&&<p className="error" role="alert">{message}</p>}</div>;
 }
 
 export function RecoverWithShares({session,setRecovering}) {

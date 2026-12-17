@@ -22,8 +22,9 @@ test('isolated staging: passkey, replay, face consent, and one-use account recov
     expect((await invoke({action:'authenticate_options'},'https://wrong-origin.invalid')).status()).toBe(403);
     await page.goto('/');
     const signIn=async()=>{
-      await page.getByLabel('Your email address',{exact:true}).fill(email);
-      await page.getByLabel('Your password',{exact:true}).fill(password);
+      await page.getByText('Set up your first passkey',{exact:true}).click();
+      await page.getByRole('textbox',{name:'Email address',exact:true}).fill(email);
+      await page.getByLabel(/your password/i).fill(password);
       await page.getByRole('button',{name:'Sign in',exact:true}).click();
       await expect(page.getByRole('heading',{name:'Beneficiary',exact:true})).toBeVisible();
     };

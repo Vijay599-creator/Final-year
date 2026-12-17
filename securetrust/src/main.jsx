@@ -32,7 +32,7 @@ function ResetPassword() {
     supabase.from('st_profiles').select('role').eq('id',session.user.id).maybeSingle().then(({data})=>{if(active)setRole(data?.role||null);});
     return ()=>{active=false;};
   },[session]);
-  if(session&&role==='beneficiary'&&!recovering) return <main className="wrap inner-page narrow" id="main"><div className="panel"><h1>Password sign-in is not used for beneficiaries</h1><p>Beneficiaries sign in with a mobile OTP or a passkey. Manage your mobile number and passkeys in Account security.</p><p><a href="/">Back to the portal</a></p></div></main>;
+  if(session&&role==='beneficiary'&&!recovering) return <main className="wrap inner-page narrow" id="main"><div className="panel"><h1>Account security</h1><p>Beneficiaries can add and manage passkeys in Account security.</p><p><a href="/">Back to the portal</a></p></div></main>;
   async function submit(event) {
     event.preventDefault();
     const fields=new FormData(event.currentTarget);

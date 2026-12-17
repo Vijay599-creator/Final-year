@@ -49,144 +49,20 @@ function CaptchaField({c,challenge,value,onChange,busy,onRefresh}) {
   </div>;
 }
 
-function BeneficiaryAadhaar({c}) {
-  const [aadhaar,setAadhaar]=useState('');
-  const [code,setCode]=useState('');
-  const [step,setStep]=useState('aadhaar');
-  const [busy,setBusy]=useState(false);
-  const [message,setMessage]=useState('');
-  const [error,setError]=useState('');
-  const [cooldown,setCooldown]=useState(0);
-  const [attempts,setAttempts]=useState(0);
-  const [captcha,setCaptcha]=useState(null);
-  const [captchaAnswer,setCaptchaAnswer]=useState('');
-  const digits=aadhaar.replace(/\D/g,'');
-  const aadhaarReady=/^\d{12}$/.test(digits);
-  useEffect(()=>{
-    if(cooldown<=0)return;
-    const timer=setTimeout(()=>setCooldown(v=>v-1),1000);
-    return ()=>clearTimeout(timer);
-  },[cooldown]);
-  async function refreshCaptcha() {
-    try { setCaptcha(await security('captcha_issue')); setCaptchaAnswer(''); }
-    catch(e){ setError(securityError(e)); }
-  }
-  useEffect(()=>{ refreshCaptcha(); },[]);
-  async function send(event) {
-    event?.preventDefault();setBusy(true);setError('');setMessage('');
-    try {
-      await security('aadhaar_otp_send',{aadhaar:digits,captchaTicket:captcha?.ticket,captcha:captchaAnswer});
-      setStep('otp');setCode('');setAttempts(0);setCooldown(60);setMessage(c.aadhaarOtpSent);
-      await refreshCaptcha();
-    } catch(e){ setError(securityError(e)); await refreshCaptcha(); }
-    finally{setBusy(false);}
-  }
-  async function verify(event) {
-    event.preventDefault();setBusy(true);setError('');setMessage('');
-    try {
-      const tokens=await security('aadhaar_otp_verify',{aadhaar:digits,code});
-      await acceptSession(tokens);
-    } catch(e){
-      setAttempts(v=>v+1);setCode('');
-      setError(securityError(e));
-    }
-    finally{setBusy(false);}
-  }
-  return <div className="bis-otp">
-    <p className="bis-login-hint">{c.aadhaarHint}</p>
-    {step==='aadhaar'
-      ? <form className="stack" onSubmit={send}>
-          <label>{c.aadhaarLabel}<input type="text" inputMode="numeric" autoComplete="off" maxLength={14} placeholder="XXXX XXXX XXXX" value={aadhaar} onChange={e=>setAadhaar(e.target.value.replace(/[^\d\s]/g,'').slice(0,14))} required/></label>
-          <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
-          <button className="primary" disabled={busy||!aadhaarReady||!captchaReady(captchaAnswer)}><Smartphone size={16}/>{busy?'Sending…':c.aadhaarSendOtp}</button>
-        </form>
-      : <form className="stack" onSubmit={verify}>
-          <p role="status">{message}</p>
-          <OtpBoxes label={c.otpLabel} value={code} onChange={setCode} disabled={busy}/>
-          {attempts>0&&<p className="muted" role="status">{c.otpAttemptsLeft.replace('{n}',String(Math.max(0,5-attempts)))}</p>}
-          <button className="primary" disabled={busy||code.length<6}>{busy?'Verifying…':c.verifyOtp}</button>
-          <div className="bis-auth-links">
-            <button type="button" onClick={send} disabled={busy||cooldown>0}>{cooldown>0?`${c.resendOtp} (${cooldown}s)`:c.resendOtp}</button>
-            <button type="button" onClick={()=>{setStep('aadhaar');setCode('');setMessage('');setError('');setAttempts(0);setCooldown(0);refreshCaptcha();}}>{c.aadhaarChange}</button>
-          </div>
-        </form>}
-    {error&&<p className="error" role="alert">{error}</p>}
-  </div>;
-}
-
-function BeneficiaryOtp({c}) {
-  const [mobile,setMobile]=useState('');
-  const [code,setCode]=useState('');
-  const [step,setStep]=useState('mobile');
-  const [busy,setBusy]=useState(false);
-  const [message,setMessage]=useState('');
-  const [error,setError]=useState('');
-  const [cooldown,setCooldown]=useState(0);
-  const [attempts,setAttempts]=useState(0);
-  const [captcha,setCaptcha]=useState(null);
-  const [captchaAnswer,setCaptchaAnswer]=useState('');
-  const [useAadhaar,setUseAadhaar]=useState(false);
-  useEffect(()=>{
-    if(cooldown<=0)return;
-    const timer=setTimeout(()=>setCooldown(v=>v-1),1000);
-    return ()=>clearTimeout(timer);
-  },[cooldown]);
-  async function refreshCaptcha() {
-    try { setCaptcha(await security('captcha_issue')); setCaptchaAnswer(''); }
-    catch(e){ setError(securityError(e)); }
-  }
-  useEffect(()=>{ refreshCaptcha(); },[]);
-  async function send(event) {
-    event?.preventDefault();setBusy(true);setError('');setMessage('');
-    try {
-      await security('mobile_otp_send',{mobile,captchaTicket:captcha?.ticket,captcha:captchaAnswer});
-      setStep('otp');setCode('');setAttempts(0);setCooldown(60);setMessage(c.otpSent);
-      await refreshCaptcha();
-    } catch(e){ setError(securityError(e)); await refreshCaptcha(); }
-    finally{setBusy(false);}
-  }
-  async function verify(event) {
-    event.preventDefault();setBusy(true);setError('');setMessage('');
-    try {
-      const tokens=await security('mobile_otp_verify',{mobile,code});
-      await acceptSession(tokens);
-    } catch(e){
-      setAttempts(v=>v+1);setCode('');
-      setError(securityError(e));
-    }
-    finally{setBusy(false);}
-  }
-  if(useAadhaar) return <div className="bis-otp">
-    <BeneficiaryAadhaar c={c}/>
-    <div className="bis-auth-links">
-      <button type="button" onClick={()=>setUseAadhaar(false)}>{c.useMobileInstead}</button>
-    </div>
-    <details className="bis-alternative"><summary>{c.moreSignIn}</summary><AlternativeSignIn label={c.passkeySignIn}/></details>
-  </div>;
-  return <div className="bis-otp">
-    <p className="bis-login-hint">{c.mobileHint}</p>
-    {step==='mobile'
-      ? <form className="stack" onSubmit={send}>
-          <label>{c.mobileLabel}<input type="tel" inputMode="tel" autoComplete="tel" placeholder="+91 98765 43210" value={mobile} onChange={e=>setMobile(e.target.value)} required/></label>
-          <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
-          <button className="primary" disabled={busy||!captchaReady(captchaAnswer)}><Smartphone size={16}/>{busy?'Sending…':c.sendOtp}</button>
-        </form>
-      : <form className="stack" onSubmit={verify}>
-          <p role="status">{message}</p>
-          <OtpBoxes label={c.otpLabel} value={code} onChange={setCode} disabled={busy}/>
-          {attempts>0&&<p className="muted" role="status">{c.otpAttemptsLeft.replace('{n}',String(Math.max(0,5-attempts)))}</p>}
-          <CaptchaField c={c} challenge={captcha} value={captchaAnswer} onChange={setCaptchaAnswer} busy={busy} onRefresh={refreshCaptcha}/>
-          <button className="primary" disabled={busy||code.length<6}>{busy?'Verifying…':c.verifyOtp}</button>
-          <div className="bis-auth-links">
-            <button type="button" onClick={send} disabled={busy||cooldown>0||!captchaReady(captchaAnswer)}>{cooldown>0?`${c.resendOtp} (${cooldown}s)`:c.resendOtp}</button>
-            <button type="button" onClick={()=>{setStep('mobile');setCode('');setMessage('');setError('');setAttempts(0);setCooldown(0);refreshCaptcha();}}>{c.changeNumber}</button>
-          </div>
-        </form>}
-    {error&&<p className="error" role="alert">{error}</p>}
-    <div className="bis-auth-links">
-      <button type="button" onClick={()=>setUseAadhaar(true)}>{c.useAadhaarInstead}</button>
-    </div>
-    <details className="bis-alternative"><summary>{c.moreSignIn}</summary><AlternativeSignIn label={c.passkeySignIn}/></details>
+function BeneficiaryPasskey({c,view,setView,callbackUrl}) {
+  return <div className="bis-passkey-callout">
+    <div className="bis-passkey-icon" aria-hidden="true"><Fingerprint size={28}/></div>
+    <p>{c.beneficiaryPasskeyHint}</p>
+    <AlternativeSignIn label={c.passkeySignIn} primary waitingLabel={c.passkeyVerifying} recoveryLabel={c.recoverWithShares}/>
+    <details className="bis-alternative">
+      <summary>{c.firstPasskey}</summary>
+      <p>{c.firstPasskeyHint}</p>
+      <Auth key={view} view={view} supabaseClient={supabase} appearance={appearance} theme="light" providers={[]} showLinks={false} redirectTo={callbackUrl()} localization={localization}/>
+      <div className="bis-auth-links">
+        <button type="button" onClick={()=>setView(view==='sign_in'?'sign_up':'sign_in')}>{view==='sign_in'?c.createAccount:c.backToLogin}</button>
+        {view==='sign_in'&&<a href="/reset-password">{c.forgotPassword}</a>}
+      </div>
+    </details>
   </div>;
 }
 
@@ -385,7 +261,7 @@ export function PortalLogin({c}) {
     <div className="bis-login-body">
       <div className="bis-role" role="group" aria-label={c.loginAs}><strong>{c.loginAs}:</strong>{[['beneficiary',c.beneficiary],['operator',c.operator]].map(([key,label])=><button key={key} type="button" aria-pressed={role===key} onClick={()=>changeRole(key)}><span aria-hidden="true"/>{label}</button>)}</div>
       {role==='beneficiary'
-        ? <BeneficiaryOtp c={c}/>
+        ? <BeneficiaryPasskey {...{c,view,setView,callbackUrl}}/>
         : csc
           ? <><CscSignIn c={c}/><div className="bis-auth-links"><button type="button" onClick={()=>setCsc(false)}>{c.backToLogin}</button></div></>
           : <>
