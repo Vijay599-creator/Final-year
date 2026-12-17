@@ -492,8 +492,9 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     const payload = checked(await caller.from('st_cards')
       .select('id,expires_at,beneficiary_id,st_beneficiaries(full_name,reference,district,state)')
       .eq('id', card!.id).single());
-    const ben = (payload as any).st_beneficiaries;
-    if (!ben) bad('Card details unavailable.');
+    const relation = payload?.st_beneficiaries;
+    const ben = Array.isArray(relation) ? relation[0] : relation;
+    if (!payload || !ben) bad('Card details unavailable.');
     return {
       ok: true,
       receipt,
