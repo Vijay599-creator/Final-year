@@ -89,7 +89,7 @@ async function beneficiaryByAadhaarHash(hash: string) {
 }
 
 class RequestError extends Error { constructor(readonly status: number, message: string) { super(message); } }
-function bad(message = 'The security proof could not be verified.') { throw new RequestError(400, message); }
+function bad(message = 'The security proof could not be verified.'): never { throw new RequestError(400, message); }
 function checked<T>(result: { data: T; error: unknown }): T { if (result.error) throw Error('Security storage operation failed'); return result.data; }
 async function limit(lane: string, max: number) {
   if (!checked(await db.rpc('st_security_limit', { lane, max_hits: max, seconds: 60 }))) throw new RequestError(429, 'Too many requests. Wait one minute.');
@@ -260,7 +260,7 @@ async function issueSession(user: User, ctx: OriginCtx, staffVersion?: string) {
   // Generate an Auth token for this verified identity without sending mail or exposing the link.
   const email = user.email!;
   const link = await db.auth.admin.generateLink({ type: 'magiclink', email, options: { redirectTo: new URL('/auth/callback', ctx.origin).href } });
-  if (link.error || link.data.user.id !== user.id) bad();
+  if (link.error || !link.data.properties || link.data.user?.id !== user.id) bad();
   const result = await auth().auth.verifyOtp({ token_hash: link.data.properties.hashed_token, type: 'magiclink' });
   const session = result.data.session;
   if (result.error || result.data.user?.id !== user.id || !session) bad();
@@ -470,7 +470,8 @@ async function handle(body: Record<string, any>, req: Request, ctx: OriginCtx) {
     if (typeof body.card !== 'string' || !uuid.test(body.card)) bad();
     const card = checked(await caller.from('st_cards').select('id').eq('id', body.card).eq('status', 'active').is('revoked_at', null).gt('expires_at', new Date().toISOString()).maybeSingle());
     if (!card) bad('Active card not found.');
-    const { mobile } = checked(await caller.from('st_profiles').select('mobile').eq('id', user.id).single());
+    const profile = checked(await caller.from('st_profiles').select('mobile').eq('id', user.id).single());
+    const mobile = profile?.mobile;
     if (!mobile) bad('A linked mobile number is required.');
     const session = sessionId(req.headers.get('Authorization')!.slice(7));
     const binding = [user.id, session, card!.id].join(':');
