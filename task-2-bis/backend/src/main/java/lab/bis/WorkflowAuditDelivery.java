@@ -42,15 +42,20 @@ class WorkflowAuditDelivery {
     void deliverPendingEvents() {
         if (endpoint == null || secret.isBlank()) return;
         List<PendingEvent> pending = database.sql("""
-            SELECT id, request_ref, event_type FROM workflow_audit_outbox
+            SELECT id, request_ref, event_type, created_at FROM workflow_audit_outbox
              WHERE anchored_at IS NULL ORDER BY created_at, id LIMIT 20
             """).query((row, index) -> new PendingEvent(
-                row.getString("id"), row.getString("request_ref"), row.getString("event_type"))).list();
+                row.getString("id"), row.getString("request_ref"), row.getString("event_type"),
+                row.getTimestamp("created_at").toInstant())).list();
 
         for (PendingEvent event : pending) {
             try {
-                String body = json.writeValueAsString(Map.of(
+                var payload = new java.util.HashMap<String, String>(Map.of(
                     "id", event.id(), "requestReference", event.requestReference(), "eventType", event.eventType()));
+                if (event.eventType().startsWith("bis_history_")) {
+                    payload.put("historicalOccurredAt", event.occurredAt().toString());
+                }
+                String body = json.writeValueAsString(payload);
                 HttpRequest request = HttpRequest.newBuilder(endpoint)
                     .timeout(Duration.ofSeconds(5))
                     .header("Content-Type", "application/json")
@@ -72,5 +77,5 @@ class WorkflowAuditDelivery {
         }
     }
 
-    private record PendingEvent(String id, String requestReference, String eventType) {}
+    private record PendingEvent(String id, String requestReference, String eventType, java.time.Instant occurredAt) {}
 }

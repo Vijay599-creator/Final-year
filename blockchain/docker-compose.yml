@@ -11,7 +11,7 @@ services:
       - FABRIC_CA_SERVER_PORT=7054
       - FABRIC_CA_SERVER_DEBUG=true
     ports:
-      - "7054:7054"
+      - "127.0.0.1:7054:7054"
     command: sh -c "fabric-ca-server start -b admin:adminpw -d"
     volumes:
       - ./crypto-config/ca:/etc/hyperledger/fabric-ca-server
@@ -26,7 +26,9 @@ services:
       - ORDERER_GENERAL_LISTENADDRESS=0.0.0.0
       - ORDERER_GENERAL_LISTENPORT=7050
       - ORDERER_GENERAL_LOCALMSPID=OrdererMSP
-      - ORDERER_GENERAL_LOCALMSPDIR=/etc/hyperledger/msp/orderer/msp
+      - ORDERER_GENERAL_LOCALMSPDIR=/etc/hyperledger/msp/orderers/orderer.st.org/msp
+      - ORDERER_GENERAL_BOOTSTRAPMETHOD=file
+      - ORDERER_GENERAL_BOOTSTRAPFILE=/etc/hyperledger/configtx/genesis.block
       - ORDERER_GENERAL_TLS_ENABLED=true
       - ORDERER_GENERAL_TLS_PRIVATEKEY=/etc/hyperledger/tls/orderer/server.key
       - ORDERER_GENERAL_TLS_CERTIFICATE=/etc/hyperledger/tls/orderer/server.crt
@@ -35,9 +37,9 @@ services:
       - ORDERER_GENERAL_CLUSTER_CLIENTPRIVATEKEY=/etc/hyperledger/tls/orderer/server.key
       - ORDERER_GENERAL_CLUSTER_ROOTCAS=[/etc/hyperledger/tls/orderer/ca.crt]
     ports:
-      - "7050:7050"
+      - "127.0.0.1:7050:7050"
     volumes:
-      - ./crypto-config/ordererOrganizations/st.org:/etc/hyperledger/msp/orderer
+      - ./crypto-config/ordererOrganizations/st.org:/etc/hyperledger/msp
       - ./crypto-config/tls:/etc/hyperledger/tls
       - ./channel-artifacts/genesis.block:/etc/hyperledger/configtx/genesis.block
     command: orderer
@@ -60,7 +62,7 @@ services:
       - CORE_PEER_GOSSIP_BOOTSTRAP=peer0.st.org:7051
       - CORE_PEER_GOSSIP_EXTERNALENDPOINT=peer0.st.org:7051
       - CORE_PEER_LOCALMSPID=StOrgMSP
-      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/msp/peer0/msp
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/msp/peers/peer0.st.org/msp
       - CORE_PEER_TLS_ENABLED=true
       - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/tls/peer0/server.crt
       - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/tls/peer0/server.key
@@ -70,9 +72,9 @@ services:
       - CORE_PEER_TLS_CLIENTKEY_FILE=/etc/hyperledger/tls/peer0/server.key
       - CORE_OPERATIONS_LISTENADDRESS=0.0.0.0:9443
     ports:
-      - "7051:7051"
-      - "7052:7052"
-      - "9443:9443"
+      - "127.0.0.1:7051:7051"
+      - "127.0.0.1:7052:7052"
+      - "127.0.0.1:9443:9443"
     volumes:
       - /var/run/:/host/var/run/
       - ./crypto-config/peerOrganizations/st.org:/etc/hyperledger/msp
@@ -101,7 +103,7 @@ services:
       - CORE_PEER_GOSSIP_BOOTSTRAP=peer0.st.org:7051
       - CORE_PEER_GOSSIP_EXTERNALENDPOINT=peer1.st.org:8051
       - CORE_PEER_LOCALMSPID=StOrgMSP
-      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/msp/peer1/msp
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/msp/peers/peer1.st.org/msp
       - CORE_PEER_TLS_ENABLED=true
       - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/tls/peer1/server.crt
       - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/tls/peer1/server.key
@@ -111,9 +113,9 @@ services:
       - CORE_PEER_TLS_CLIENTKEY_FILE=/etc/hyperledger/tls/peer1/server.key
       - CORE_OPERATIONS_LISTENADDRESS=0.0.0.0:9543
     ports:
-      - "8051:8051"
-      - "8052:8052"
-      - "9543:9543"
+      - "127.0.0.1:8051:8051"
+      - "127.0.0.1:8052:8052"
+      - "127.0.0.1:9543:9543"
     volumes:
       - /var/run/:/host/var/run/
       - ./crypto-config/peerOrganizations/st.org:/etc/hyperledger/msp
@@ -130,4 +132,5 @@ services:
 
 networks:
   securetrust-fabric:
+    name: securetrust-fabric
     driver: bridge

@@ -13,7 +13,10 @@ CHANNEL_ARTIFACTS_DIR="$BLOCKCHAIN_DIR/channel-artifacts"
 command -v cryptogen >/dev/null 2>&1 || { echo "cryptogen not found. Install Fabric 2.5 binaries first."; exit 1; }
 command -v configtxgen >/dev/null 2>&1 || { echo "configtxgen not found. Install Fabric 2.5 binaries first."; exit 1; }
 
-rm -rf "$CRYPTO_DIR" "$CHANNEL_ARTIFACTS_DIR"
+if [[ -e "$CRYPTO_DIR" || -e "$CHANNEL_ARTIFACTS_DIR" ]]; then
+  echo "Existing Fabric material found. Preserve it or use a new development checkout." >&2
+  exit 1
+fi
 mkdir -p "$CRYPTO_DIR" "$CHANNEL_ARTIFACTS_DIR"
 
 # --- cryptogen config -------------------------------------------------------
@@ -27,6 +30,7 @@ OrdererOrgs:
 PeerOrgs:
   - Name: StOrg
     Domain: st.org
+    EnableNodeOUs: true
     Template:
       Count: 2
     Users:
@@ -96,11 +100,11 @@ Organizations:
 
 Capabilities:
   Channel: &ChannelCapabilities
-    V2_5: true
+    V2_0: true
   Orderer: &OrdererCapabilities
-    V2_5: true
+    V2_0: true
   Application: &ApplicationCapabilities
-    V2_5: true
+    V2_0: true
 
 Orderer: &OrdererDefaults
   OrdererType: solo

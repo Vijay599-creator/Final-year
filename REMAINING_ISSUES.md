@@ -1,12 +1,15 @@
 # Remaining issues
 
-| Area | Current limit |
+The portal is a final-year demonstration using synthetic data. The following
+distinguishes source changes from checks which require external services or users.
+
+| Area | Current status and remaining check |
 | --- | --- |
-| Official visual verification | The Cloud proxy returned HTTP 403 when connecting to the public reference. Functional and visual comparison uses the supplied manual. Protected government screens and live response behavior remain unverified. |
-| Fabric | The inspected checkout contains no Fabric deployment or client. The verified mechanism is the local MySQL SHA-256 chain. |
-| Fraud detection | The portal exposes deterministic, refreshable activity signals. An AI model, model validation and real-time notifications remain pending. |
-| Identity provisioning | Linked access requires an explicit mapping for each approved synthetic account. The original schemas and data are preserved. |
-| Device checks | A real webcam or phone camera run and physical fingerprint or face authenticator checks remain pending. Browser virtualization verifies the signed WebAuthn result only. |
-| Live OTP | BIS uses a synthetic OTP workflow. SecureTrust's MSG91 delivery requires an approved live configuration and device acceptance. |
-| Historical audit | Workflow proofs are emitted for new transactions. Existing BIS case history remains available, with historical anchoring pending. |
-| Deployment | Local staged verification uses disposable MySQL. A public release and production database migration remain pending. |
+| Official visual verification | The supplied manual remains the reference for documented workflow behavior. The live official reference previously returned HTTP 403 and was inaccessible during the latest check. Access to authorized government workspaces and live responses has not been established. |
+| Fabric | Fabric chaincode and the Gateway client exist. Corrected development bootstrap commands, crypto paths, admin MSP selection, channel capabilities, wallet identity and live health query. All eight chaincode tests passed locally. Docker/Fabric are not installed in the development workspace; a full network start, commit/readback and deployed gateway check remain pending. |
+| Fraud detection | Added a synthetic logistic regression activity model plus the existing deterministic signals; the workspace refreshes every 15 seconds while open. Held-out synthetic check: TN 188, FP 12, FN 44, TP 156 (400 rows). This is demonstration validation only. Representative data validation and out-of-session push notification infrastructure remain pending. No automated eligibility decisions use these signals. |
+| Identity provisioning | Added an explicit mapping provisioner with dry-run by default, verified account/role categories, conflict detection and transactional target writes. Two provisioning tests passed. Actual mappings and authorized database access must be supplied; no accounts have been linked by this change. |
+| Device checks | The live production WebAuthn challenge was verified. A user must still enroll and authenticate using a physical device; camera and biometric checks cannot be inferred from a browser test. |
+| Live OTP | Passkey is the main SecureTrust beneficiary login in production. SMS-dependent card, operator and other flows require the existing approved MSG91 configuration and delivery check. BIS OTP is synthetic. |
+| Historical audit | Added MySQL/PostgreSQL V14 source migrations to enqueue historical request, issue and fulfillment records without modifying existing anchors. Updated the bridge to retain original event time. The PostgreSQL backfill regression passed with source records, an existing anchor, and repeat execution. Applying migrations and verifying actual historical anchor delivery require a backed-up database and configured Express/Railway services. |
+| Deployment | Vercel production is live with the passkey release. The BIS frontend build passed after synchronizing its dependency lockfile. Local Maven dependency resolution was blocked by the network proxy. The latest source changes require hosted build checks and coordinated Express/Railway deployment, a database migration rehearsal and production migration approval. Real deployment credentials, database targets and end-to-end integration checks remain external requirements. |

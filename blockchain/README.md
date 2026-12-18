@@ -30,7 +30,7 @@ SecureTrust Application (Express backend)
 
 ## Components
 
-- **CA** (`ca.st.org:7054`): enrolls identities (`admin`, `appUser`)
+- **CA** (`ca.st.org:7054`): optional development CA. The development wallet imports a cryptogen client identity from the same channel MSP.
 - **Orderer** (`orderer.st.org:7050`): solo ordering, TLS
 - **Peer 0 / Peer 1** (`peer0.st.org:7051`, `peer1.st.org:8051`): StOrgMSP endorsers
 - **Channel**: `securetrustchannel`
@@ -67,21 +67,22 @@ export PATH=$PATH:$PWD/bin
 ```bash
 cd blockchain
 bash scripts/setup-network.sh   # crypto -> containers -> channel -> chaincode (2.5 lifecycle)
-node scripts/enroll-admin.js    # creates wallet/ with admin + appUser
+npm ci --prefix ../backend
+node scripts/enroll-admin.js    # imports the channel-trusted development appUser into wallet/
 ```
 
 Then configure `backend/.env`:
 
 ```
-FABRIC_CONNECTION_PROFILE=../blockchain/connection.json
-FABRIC_WALLET_PATH=../blockchain/wallet
+FABRIC_CONNECTION_PROFILE=blockchain/connection.json
+FABRIC_WALLET_PATH=blockchain/wallet
 FABRIC_CHANNEL=securetrustchannel
 FABRIC_CHAINCODE=securetrust-assets
 ```
 
 `connection.json` references the generated TLS CA certs under
 `crypto-config/tls/`; the gateway service resolves them to absolute paths at
-startup. Restart the backend — `GET /api/blockchain/status` should report
+startup. Restart the backend and query `GET /api/blockchain/status`. A live chaincode query must succeed before it reports
 `fabricAvailable: true`.
 
 ## Testing
@@ -101,6 +102,8 @@ peer chaincode query -C securetrustchannel -n securetrust-assets -c '{"Args":["G
 # Fabric status via API
 curl http://localhost:3001/api/blockchain/status
 ```
+
+The bootstrap script refuses to overwrite generated crypto material or channel artifacts. Use a fresh checkout for a new development network. For a remote Fabric network, provide its connection profile and trusted wallet, set `FABRIC_DISCOVERY_AS_LOCALHOST=false`, and operate the network on a persistent host. This example uses single-organization development infrastructure.
 
 ## Teardown
 
