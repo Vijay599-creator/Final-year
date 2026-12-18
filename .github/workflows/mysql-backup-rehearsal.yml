@@ -125,6 +125,22 @@ jobs:
           dump_schemas "$RESTORED_CONTAINER" > "$work_dir/restored.sql"
           if ! cmp -s "$work_dir/source.sql" "$work_dir/restored.sql"; then
             echo 'Ordered logical dumps differ after restore.' >&2
+            # Report only the first different line number and statement class.
+            # Do not include database contents, hashes or credentials in logs.
+            python3 - "$work_dir/source.sql" "$work_dir/restored.sql" <<'PYDIFF'
+          import itertools, sys
+          with open(sys.argv[1]) as source, open(sys.argv[2]) as restored:
+              for line_no, (a, b) in enumerate(itertools.zip_longest(source, restored), 1):
+                  if a != b:
+                      def category(line):
+                          if line is None: return "EOF"
+                          line = line.lstrip().upper()
+                          for prefix in ("INSERT", "CREATE", "ALTER", "DROP", "SET", "/*!", "--"):
+                              if line.startswith(prefix): return prefix
+                          return "other"
+                      print(f"First different line {line_no}: {category(a)} vs {category(b)}", file=sys.stderr)
+                      break
+          PYDIFF
             exit 1
           fi
           DB_PORT=33062 node backend/tests/fixtures/mysqlBackupRehearsal.cjs restored > "$work_dir/restored.tip"

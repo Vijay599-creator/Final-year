@@ -59,7 +59,7 @@ jobs:
           java-version: '21'
       - name: Generate one-run signing keys and linked fixture password
         run: |
-          for name in JWT_ACCESS_SECRET QR_HMAC_SECRET BIS_GATEWAY_SECRET BIS_CARD_QR_SECRET BIS_TEST_LINKED_PASSWORD; do
+          for name in JWT_ACCESS_SECRET QR_HMAC_SECRET BIS_GATEWAY_SECRET BIS_CARD_QR_SECRET BIS_TEST_LINKED_PASSWORD KMS_LOCAL_MASTER_KEY; do
             value=$(openssl rand -hex 32)
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"

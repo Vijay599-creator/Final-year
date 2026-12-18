@@ -277,7 +277,7 @@ async function generateRecoveryOptions(userId, sessionId, commitment, protectedD
   const [rows] = await db.execute(
     `SELECT wc.credential_id, wc.transports FROM webauthn_credentials wc
      JOIN users u ON u.id = wc.user_id
-     WHERE u.id = ? AND u.status = 'active' AND u.role IN (?, ?) AND wc.status = 'active'`,
+     WHERE u.id = ? AND u.status = 'active' AND u.role IN (${STAFF_RECOVERY_ROLES.map(() => '?').join(', ')}) AND wc.status = 'active'`,
     [userId, ...STAFF_RECOVERY_ROLES]
   );
   if (!rows.length) {

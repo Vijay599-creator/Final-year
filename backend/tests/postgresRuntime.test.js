@@ -107,6 +107,18 @@ test('PostgreSQL readiness, registration, serialized ledger writes and BIS audit
   assert.equal((await delivery()).status, 202);
   assert.equal((await delivery()).status, 202);
   assert.equal((await delivery({ ...event, eventType: 'different_event' })).status, 409);
+  const historical = {
+    id: randomUUID(), requestReference: requestId, eventType: 'bis_history_request_1_submitted',
+    historicalOccurredAt: '2020-01-01T00:00:00Z',
+  };
+  assert.equal((await delivery({...historical, historicalOccurredAt: undefined})).status, 400);
+  assert.equal((await delivery({...event, historicalOccurredAt: historical.historicalOccurredAt})).status, 400);
+  assert.equal((await delivery(historical)).status, 202);
+  assert.equal((await delivery(historical)).status, 202);
+  assert.equal((await delivery({...historical, historicalOccurredAt: '2020-01-02T00:00:00Z'})).status, 409);
+  const [[stored]] = await db.execute('SELECT details FROM audit_log WHERE id = ?', [historical.id]);
+  const details = typeof stored.details === 'string' ? JSON.parse(stored.details) : stored.details;
+  assert.equal(details.historicalOccurredAt, historical.historicalOccurredAt);
   const [[row]] = await db.execute('SELECT event_id FROM audit_blocks WHERE event_id = ?', [eventId]);
   assert.equal(row?.event_id, eventId);
   assert.equal((await ledger.verifyAuditChain()).isValid, true);
