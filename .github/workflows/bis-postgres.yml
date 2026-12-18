@@ -70,6 +70,12 @@ jobs:
           npm run dev > "$RUNNER_TEMP/vite.log" 2>&1 &
           curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 http://127.0.0.1:5174/api/session
           npm run test:e2e -- --workers=1
+      - name: Retain browser failure context
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bis-browser-failure
+          path: task-2-bis/frontend/test-results/
       - name: Print service diagnostics on failure
         if: failure()
         run: |

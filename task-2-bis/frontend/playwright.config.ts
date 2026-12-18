@@ -4,6 +4,7 @@ export default defineConfig({
   testDir: './tests',
   use: {
     baseURL: 'http://127.0.0.1:5174',
+    actionTimeout: 10000,
     launchOptions: { executablePath: process.env.BIS_CHROMIUM_PATH },
   },
   projects: [

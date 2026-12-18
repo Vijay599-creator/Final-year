@@ -128,7 +128,7 @@ jobs:
             # Report only the first different line number and statement class.
             # Do not include database contents, hashes or credentials in logs.
             python3 - "$work_dir/source.sql" "$work_dir/restored.sql" <<'PYDIFF'
-          import itertools, sys
+          import itertools, re, sys
           with open(sys.argv[1]) as source, open(sys.argv[2]) as restored:
               for line_no, (a, b) in enumerate(itertools.zip_longest(source, restored), 1):
                   if a != b:
@@ -139,6 +139,15 @@ jobs:
                               if line.startswith(prefix): return prefix
                           return "other"
                       print(f"First different line {line_no}: {category(a)} vs {category(b)}", file=sys.stderr)
+                      # Display structural SQL only; mask quoted literals and do not print row values.
+                      for label, line in (("source", a), ("restored", b)):
+                          if line is None or not re.match(r"^\s*(?:`|\)\s*ENGINE|CREATE|ALTER|SET|/\*!)", line, re.I):
+                              continue
+                          if "INSERT" in line.upper() or "PASSWORD" in line.upper():
+                              continue
+                          safe = re.sub(r"'[^']*'", "<literal>", line.strip())
+                          safe = re.sub(r'"[^"]*"', "<literal>", safe)
+                          print(f"{label} structure: {safe[:200]}", file=sys.stderr)
                       break
           PYDIFF
             exit 1
