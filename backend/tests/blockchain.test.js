@@ -81,7 +81,7 @@ test('KMS decryption fails with wrong associated data', async () => {
         'wrong-user'
       );
     },
-    /decrypt/i
+    /unable to authenticate data|decrypt/i
   );
 });
 
