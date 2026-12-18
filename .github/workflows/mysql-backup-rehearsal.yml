@@ -31,7 +31,7 @@ jobs:
         ports:
           - '127.0.0.1:33061:3306'
         options: >-
-          --health-cmd 'mysqladmin ping -h 127.0.0.1 --silent'
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
           --health-interval 5s --health-timeout 3s --health-retries 20
       restored:
         image: mysql:8.0
@@ -41,7 +41,7 @@ jobs:
         ports:
           - '127.0.0.1:33062:3306'
         options: >-
-          --health-cmd 'mysqladmin ping -h 127.0.0.1 --silent'
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
           --health-interval 5s --health-timeout 3s --health-retries 20
       postgres:
         image: postgres:17-alpine
@@ -52,7 +52,7 @@ jobs:
         ports:
           - '127.0.0.1:55433:5432'
         options: >-
-          --health-cmd 'pg_isready -U ledger_ci -d ledger_import_ci'
+          --health-cmd="pg_isready -U ledger_ci -d ledger_import_ci"
           --health-interval 5s --health-timeout 3s --health-retries 12
     env:
       SECURETRUST_DB_ENGINE: mysql
