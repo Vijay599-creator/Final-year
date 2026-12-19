@@ -10,6 +10,7 @@ on:
       - 'backend/services/auditDigests.js'
       - 'backend/services/blockchainAuditService.js'
       - 'backend/scripts/normalizeMysqlDump.py'
+      - 'backend/tests/test_normalize_mysql_dump.py'
       - 'backend/tests/fixtures/mysqlBackupRehearsal.cjs'
       - 'backend/tests/fixtures/postgresLedgerImport.cjs'
       - 'task-2-bis/backend/**'
@@ -70,6 +71,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Verify dump normalization leaves data and schema differences intact
+        run: python3 -m unittest discover -s backend/tests -p test_normalize_mysql_dump.py
       - name: Install SecureTrust and build BIS
         run: |
           npm ci --prefix backend

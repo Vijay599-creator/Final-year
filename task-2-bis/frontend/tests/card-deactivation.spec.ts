@@ -91,6 +91,7 @@ test('SHA confirms bulk deactivation and outstanding card proofs fail after it',
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
     await page.getByRole('link', { name: 'Card actions' }).click();
+    await expect(page.getByRole('heading', { name: 'Card actions', exact: true })).toBeVisible();
     await page.getByLabel('Search value').fill('DEMO-FAM-001');
     await page.getByRole('button', { name: 'Search cards', exact: true }).click();
     await page.getByLabel('Select all active cards').check();
