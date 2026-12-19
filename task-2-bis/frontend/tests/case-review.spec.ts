@@ -143,6 +143,7 @@ test('SHA can find a referred case by synthetic identity and record a final reje
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'SHA review workspace' })).toBeVisible();
     await page.getByRole('link', { name: 'Card status', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Card status', exact: true })).toBeVisible();
     await page.getByLabel('Search by').selectOption('IDENTITY');
     await page.getByLabel('Search value').fill('DEMO-ID-006');
     await page.getByRole('button', { name: 'Search', exact: true }).click();

@@ -9,6 +9,7 @@ on:
       - 'backend/config/postgresPool.js'
       - 'backend/services/auditDigests.js'
       - 'backend/services/blockchainAuditService.js'
+      - 'backend/scripts/normalizeMysqlDump.py'
       - 'backend/tests/fixtures/mysqlBackupRehearsal.cjs'
       - 'backend/tests/fixtures/postgresLedgerImport.cjs'
       - 'task-2-bis/backend/**'
@@ -123,11 +124,22 @@ jobs:
           dump_schemas "$SOURCE_CONTAINER" > "$work_dir/source.sql"
           mysql_container "$RESTORED_CONTAINER" mysql --user=root --default-character-set=utf8mb4 < "$work_dir/source.sql"
           dump_schemas "$RESTORED_CONTAINER" > "$work_dir/restored.sql"
-          if ! cmp -s "$work_dir/source.sql" "$work_dir/restored.sql"; then
+          # MySQL can make an implicit character set explicit on restored columns
+          # while preserving precisely the same collation. Normalize only that spelling.
+          python3 backend/scripts/normalizeMysqlDump.py "$work_dir/source.sql" > "$work_dir/source.normalized.sql"
+          python3 backend/scripts/normalizeMysqlDump.py "$work_dir/restored.sql" > "$work_dir/restored.normalized.sql"
+          columns_query="SELECT TABLE_SCHEMA,TABLE_NAME,COLUMN_NAME,ORDINAL_POSITION,COLUMN_TYPE,IS_NULLABLE,COALESCE(CHARACTER_SET_NAME,''),COALESCE(COLLATION_NAME,'') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA IN ('pmjay_platform','bis_lab') ORDER BY TABLE_SCHEMA,TABLE_NAME,ORDINAL_POSITION"
+          mysql_container "$SOURCE_CONTAINER" mysql --user=root --batch --raw --skip-column-names -e "$columns_query" > "$work_dir/source.columns"
+          mysql_container "$RESTORED_CONTAINER" mysql --user=root --batch --raw --skip-column-names -e "$columns_query" > "$work_dir/restored.columns"
+          if ! cmp -s "$work_dir/source.columns" "$work_dir/restored.columns"; then
+            echo 'Effective column metadata differs after restore.' >&2
+            exit 1
+          fi
+          if ! cmp -s "$work_dir/source.normalized.sql" "$work_dir/restored.normalized.sql"; then
             echo 'Ordered logical dumps differ after restore.' >&2
             # Report only the first different line number and statement class.
             # Do not include database contents, hashes or credentials in logs.
-            python3 - "$work_dir/source.sql" "$work_dir/restored.sql" <<'PYDIFF'
+            python3 - "$work_dir/source.normalized.sql" "$work_dir/restored.normalized.sql" <<'PYDIFF'
           import itertools, re, sys
           with open(sys.argv[1]) as source, open(sys.argv[2]) as restored:
               for line_no, (a, b) in enumerate(itertools.zip_longest(source, restored), 1):
@@ -157,7 +169,7 @@ jobs:
             echo 'Verified source and restored ledger tips differ.' >&2
             exit 1
           fi
-          echo 'Both MySQL schemas and the verified ledger checkpoint match after restore.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Both MySQL schemas, effective column metadata, ordered data and the verified ledger checkpoint match after restore.' >> "$GITHUB_STEP_SUMMARY"
 
           docker exec -i "$POSTGRES_CONTAINER" psql -X -U ledger_ci -d ledger_import_ci -v ON_ERROR_STOP=1 \
             < backend/database/postgres/001_securetrust_schema.sql
