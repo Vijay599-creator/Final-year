@@ -9,6 +9,8 @@ on:
       - 'backend/config/postgresPool.js'
       - 'backend/services/auditDigests.js'
       - 'backend/services/blockchainAuditService.js'
+      - 'backend/scripts/normalizeMysqlDump.py'
+      - 'backend/tests/test_normalize_mysql_dump.py'
       - 'backend/tests/fixtures/mysqlBackupRehearsal.cjs'
       - 'backend/tests/fixtures/postgresLedgerImport.cjs'
       - 'task-2-bis/backend/**'
@@ -31,7 +33,7 @@ jobs:
         ports:
           - '127.0.0.1:33061:3306'
         options: >-
-          --health-cmd 'mysqladmin ping -h 127.0.0.1 --silent'
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
           --health-interval 5s --health-timeout 3s --health-retries 20
       restored:
         image: mysql:8.0
@@ -41,7 +43,7 @@ jobs:
         ports:
           - '127.0.0.1:33062:3306'
         options: >-
-          --health-cmd 'mysqladmin ping -h 127.0.0.1 --silent'
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
           --health-interval 5s --health-timeout 3s --health-retries 20
       postgres:
         image: postgres:17-alpine
@@ -52,7 +54,7 @@ jobs:
         ports:
           - '127.0.0.1:55433:5432'
         options: >-
-          --health-cmd 'pg_isready -U ledger_ci -d ledger_import_ci'
+          --health-cmd="pg_isready -U ledger_ci -d ledger_import_ci"
           --health-interval 5s --health-timeout 3s --health-retries 12
     env:
       SECURETRUST_DB_ENGINE: mysql
@@ -69,6 +71,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Verify dump normalization leaves data and schema differences intact
+        run: python3 -m unittest discover -s backend/tests -p test_normalize_mysql_dump.py
       - name: Install SecureTrust and build BIS
         run: |
           npm ci --prefix backend
@@ -123,8 +127,44 @@ jobs:
           dump_schemas "$SOURCE_CONTAINER" > "$work_dir/source.sql"
           mysql_container "$RESTORED_CONTAINER" mysql --user=root --default-character-set=utf8mb4 < "$work_dir/source.sql"
           dump_schemas "$RESTORED_CONTAINER" > "$work_dir/restored.sql"
-          if ! cmp -s "$work_dir/source.sql" "$work_dir/restored.sql"; then
+          # MySQL can make an implicit character set explicit on restored columns
+          # while preserving precisely the same collation. Normalize only that spelling.
+          python3 backend/scripts/normalizeMysqlDump.py "$work_dir/source.sql" > "$work_dir/source.normalized.sql"
+          python3 backend/scripts/normalizeMysqlDump.py "$work_dir/restored.sql" > "$work_dir/restored.normalized.sql"
+          columns_query="SELECT TABLE_SCHEMA,TABLE_NAME,COLUMN_NAME,ORDINAL_POSITION,COLUMN_TYPE,IS_NULLABLE,COALESCE(CHARACTER_SET_NAME,''),COALESCE(COLLATION_NAME,'') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA IN ('pmjay_platform','bis_lab') ORDER BY TABLE_SCHEMA,TABLE_NAME,ORDINAL_POSITION"
+          mysql_container "$SOURCE_CONTAINER" mysql --user=root --batch --raw --skip-column-names -e "$columns_query" > "$work_dir/source.columns"
+          mysql_container "$RESTORED_CONTAINER" mysql --user=root --batch --raw --skip-column-names -e "$columns_query" > "$work_dir/restored.columns"
+          if ! cmp -s "$work_dir/source.columns" "$work_dir/restored.columns"; then
+            echo 'Effective column metadata differs after restore.' >&2
+            exit 1
+          fi
+          if ! cmp -s "$work_dir/source.normalized.sql" "$work_dir/restored.normalized.sql"; then
             echo 'Ordered logical dumps differ after restore.' >&2
+            # Report only the first different line number and statement class.
+            # Do not include database contents, hashes or credentials in logs.
+            python3 - "$work_dir/source.normalized.sql" "$work_dir/restored.normalized.sql" <<'PYDIFF'
+          import itertools, re, sys
+          with open(sys.argv[1]) as source, open(sys.argv[2]) as restored:
+              for line_no, (a, b) in enumerate(itertools.zip_longest(source, restored), 1):
+                  if a != b:
+                      def category(line):
+                          if line is None: return "EOF"
+                          line = line.lstrip().upper()
+                          for prefix in ("INSERT", "CREATE", "ALTER", "DROP", "SET", "/*!", "--"):
+                              if line.startswith(prefix): return prefix
+                          return "other"
+                      print(f"First different line {line_no}: {category(a)} vs {category(b)}", file=sys.stderr)
+                      # Display structural SQL only; mask quoted literals and do not print row values.
+                      for label, line in (("source", a), ("restored", b)):
+                          if line is None or not re.match(r"^\s*(?:`|\)\s*ENGINE|CREATE|ALTER|SET|/\*!)", line, re.I):
+                              continue
+                          if "INSERT" in line.upper() or "PASSWORD" in line.upper():
+                              continue
+                          safe = re.sub(r"'[^']*'", "<literal>", line.strip())
+                          safe = re.sub(r'"[^"]*"', "<literal>", safe)
+                          print(f"{label} structure: {safe[:200]}", file=sys.stderr)
+                      break
+          PYDIFF
             exit 1
           fi
           DB_PORT=33062 node backend/tests/fixtures/mysqlBackupRehearsal.cjs restored > "$work_dir/restored.tip"
@@ -132,7 +172,7 @@ jobs:
             echo 'Verified source and restored ledger tips differ.' >&2
             exit 1
           fi
-          echo 'Both MySQL schemas and the verified ledger checkpoint match after restore.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Both MySQL schemas, effective column metadata, ordered data and the verified ledger checkpoint match after restore.' >> "$GITHUB_STEP_SUMMARY"
 
           docker exec -i "$POSTGRES_CONTAINER" psql -X -U ledger_ci -d ledger_import_ci -v ON_ERROR_STOP=1 \
             < backend/database/postgres/001_securetrust_schema.sql

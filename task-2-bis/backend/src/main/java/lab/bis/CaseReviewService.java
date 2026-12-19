@@ -63,7 +63,7 @@ class CaseReviewService {
                 , m.display_name, x.source_gender, x.source_birth_year,
                 COALESCE(d.identity_name, ch.verified_name) AS verified_name,
                 COALESCE(d.identity_gender, ch.verified_gender) AS verified_gender,
-                COALESCE(d.identity_birth_year, YEAR(ch.verified_birth_date)) AS verified_year,
+                COALESCE(d.identity_birth_year, EXTRACT(YEAR FROM ch.verified_birth_date)) AS verified_year,
                 COALESCE(d.proof_method, ch.proof_method) AS proof_method, d.pin_code, d.auto_approval_threshold,
                 d.consent_to_demo, d.uses_sample_portrait, c.reference AS card_ref, c.status AS card_status,
                 ch.identity_ref, ch.verified_birth_date, ch.relationship, ch.document_type, ch.document_ref, ch.document_sha256

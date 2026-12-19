@@ -28,7 +28,7 @@
     "peer0.st.org": {
       "url": "grpcs://localhost:7051",
       "tlsCACerts": {
-        "path": "../blockchain/crypto-config/tls/peer0/ca.crt"
+        "path": "blockchain/crypto-config/tls/peer0/ca.crt"
       },
       "grpcOptions": {
         "ssl-target-name-override": "peer0.st.org",
@@ -38,7 +38,7 @@
     "peer1.st.org": {
       "url": "grpcs://localhost:8051",
       "tlsCACerts": {
-        "path": "../blockchain/crypto-config/tls/peer1/ca.crt"
+        "path": "blockchain/crypto-config/tls/peer1/ca.crt"
       },
       "grpcOptions": {
         "ssl-target-name-override": "peer1.st.org",
@@ -50,7 +50,7 @@
     "orderer.st.org": {
       "url": "grpcs://localhost:7050",
       "tlsCACerts": {
-        "path": "../blockchain/crypto-config/tls/orderer/ca.crt"
+        "path": "blockchain/crypto-config/tls/orderer/ca.crt"
       },
       "grpcOptions": {
         "ssl-target-name-override": "orderer.st.org",

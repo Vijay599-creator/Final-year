@@ -25,7 +25,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd 'pg_isready -U unified_ci -d pmjay_unified_ci'
+          --health-cmd="pg_isready -U unified_ci -d pmjay_unified_ci"
           --health-interval 5s --health-timeout 3s --health-retries 12
     env:
       PGHOST: 127.0.0.1
@@ -59,7 +59,7 @@ jobs:
           java-version: '21'
       - name: Generate one-run signing keys and linked fixture password
         run: |
-          for name in JWT_ACCESS_SECRET QR_HMAC_SECRET BIS_GATEWAY_SECRET BIS_CARD_QR_SECRET BIS_TEST_LINKED_PASSWORD; do
+          for name in JWT_ACCESS_SECRET QR_HMAC_SECRET BIS_GATEWAY_SECRET BIS_CARD_QR_SECRET BIS_TEST_LINKED_PASSWORD KMS_LOCAL_MASTER_KEY; do
             value=$(openssl rand -hex 32)
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"

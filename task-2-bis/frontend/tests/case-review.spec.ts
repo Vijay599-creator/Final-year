@@ -143,10 +143,13 @@ test('SHA can find a referred case by synthetic identity and record a final reje
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'SHA review workspace' })).toBeVisible();
     await page.getByRole('link', { name: 'Card status', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Card status', exact: true })).toBeVisible();
     await page.getByLabel('Search by').selectOption('IDENTITY');
     await page.getByLabel('Search value').fill('DEMO-ID-006');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await page.getByRole('link', { name: /Meera Demo.*Pending SHA review/ }).click();
+    const referred = page.getByRole('link', { name: /Meera Demo/ });
+    await expect(referred).toContainText('Pending SHA review');
+    await referred.click();
     await expect(page.getByText('Review the sample identity mismatch.', { exact: true })).toBeVisible();
     const remarks = 'The sample discrepancy was confirmed at SHA review.';
     await fillDecision(page, 'REJECT', remarks);

@@ -30,7 +30,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd 'pg_isready -U securetrust_ci -d securetrust_ci'
+          --health-cmd="pg_isready -U securetrust_ci -d securetrust_ci"
           --health-interval 5s --health-timeout 3s --health-retries 12
     env:
       PGHOST: 127.0.0.1

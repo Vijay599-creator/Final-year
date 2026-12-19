@@ -73,7 +73,7 @@ class FabricGatewayService {
       await this.gateway.connect(ccp, {
         wallet: this.wallet,
         identity: 'appUser',
-        discovery: { enabled: true, asLocalhost: true },
+        discovery: { enabled: true, asLocalhost: process.env.FABRIC_DISCOVERY_AS_LOCALHOST !== 'false' },
       });
 
       // Get network and contract
@@ -302,8 +302,8 @@ class FabricGatewayService {
    */
   async isAvailable() {
     try {
-      await this.initialize();
-      return this.isConnected;
+      await this.getVersion();
+      return true;
     } catch {
       return false;
     }

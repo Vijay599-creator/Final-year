@@ -58,7 +58,7 @@ class WorkflowSecurityController {
     @GetMapping({"/api/operator/security-alerts", "/api/sha/security-alerts"})
     ResponseEntity<List<Signal>> signals(@AuthenticationPrincipal AuthenticationController.SessionUser user) {
         var cutoff = java.sql.Timestamp.from(Instant.now().minusSeconds(3600));
-        var signals = new java.util.ArrayList<>(database.sql("""
+        var activity = database.sql("""
             SELECT s.kind, COUNT(*) AS event_count FROM workflow_security_signals s
              WHERE s.occurred_at > :cutoff
                AND (s.actor_id = :actor OR (:reviewer AND EXISTS (
@@ -66,10 +66,11 @@ class WorkflowSecurityController {
                       JOIN reviewer_state_access r ON r.state_name = f.state_name AND r.account_id = :actor
                      WHERE a.account_id = s.actor_id
                )))
-             GROUP BY s.kind HAVING COUNT(*) >= 3
+             GROUP BY s.kind
              ORDER BY s.kind
             """).param("cutoff", cutoff).param("actor", user.accountId()).param("reviewer", user.role() == Account.Role.SHA)
-            .query((row, index) -> new Signal(row.getString("kind"), row.getLong("event_count"))).list());
+            .query((row, index) -> new Signal(row.getString("kind"), row.getLong("event_count"))).list();
+        var signals = new java.util.ArrayList<>(activity.stream().filter(signal -> signal.count() >= 3).toList());
         long volume = database.sql("""
             SELECT COUNT(*) FROM cards c JOIN requests q ON q.reference = c.request_ref
               JOIN families f ON f.id = q.family_id
@@ -81,7 +82,18 @@ class WorkflowSecurityController {
             """).param("cutoff", cutoff).param("actor", user.accountId())
             .param("reviewer", user.role() == Account.Role.SHA).query(Long.class).single();
         if (volume >= 5) signals.add(new Signal("CARD_VOLUME", volume));
+        long failures = count(activity, "SIGN_IN_REJECTED");
+        long scans = count(activity, "CARD_QR_REJECTED");
+        if (ActivityRiskModel.review(failures, scans, volume)) {
+            signals.add(new Signal("MODEL_REVIEW", failures + scans + volume,
+                (int) Math.round(ActivityRiskModel.score(failures, scans, volume) * 100),
+                ActivityRiskModel.VERSION));
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(signals);
+    }
+
+    private static long count(List<Signal> activity, String kind) {
+        return activity.stream().filter(signal -> kind.equals(signal.kind())).mapToLong(Signal::count).sum();
     }
 
     private Integrity integrity() {
@@ -101,5 +113,7 @@ class WorkflowSecurityController {
     record Proof(String event, Instant occurredAt, boolean anchored) {}
     record Integrity(boolean isValid, String status) {}
     record AuditView(List<Proof> events, Integrity integrity) {}
-    record Signal(String kind, long count) {}
+    record Signal(String kind, long count, Integer score, String modelVersion) {
+        Signal(String kind, long count) { this(kind, count, null, null); }
+    }
 }

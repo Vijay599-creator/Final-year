@@ -79,9 +79,16 @@ npm ci
 NODE_ENV=production BIND_HOST=127.0.0.1 BIS_UNIFIED=true BIS_BACKEND_PORT=8090 npm start
 ```
 
-Provision links for approved synthetic records through a database migration account. Verify each BIS account ID, SecureTrust UUID, and SecureTrust role before inserting the tuple into `securetrust_account_links (account_id, securetrust_id, securetrust_role)`. A linked workflow account uses SecureTrust credentials. Unlinked synthetic fixtures can continue to use the existing BIS demo sign-in. Keep Java and MySQL private and route the browser origin to Express.
+Provision links for approved synthetic records with `backend/scripts/provisionBisLinks.js`. Prepare an explicitly approved JSON array containing `accountId`, `securetrustId` and `securetrustRole`; set `BIS_LINK_SOURCE_URL` to the SecureTrust users database (read access) and `BIS_LINK_TARGET_URL` to the BIS database (migration access). Run `node backend/scripts/provisionBisLinks.js approved-mappings.json` first for a dry run. Add `--apply` only after reviewing the approved mappings. The tool verifies both accounts and role category, rejects conflicts, and rolls back the entire batch on failure. PostgreSQL uses the existing `securetrust` and `bis` schemas. MySQL uses the database named by each URL. Keep mapping files and connection URLs private. A linked workflow account uses SecureTrust credentials. Unlinked synthetic fixtures can continue to use the existing BIS demo sign-in. Keep Java and MySQL private and route the browser origin to Express.
 
 Open `http://localhost:3001/` on the app host. SecureTrust uses `/api/` and BIS uses `/bis/api/`. The gateway validates the SecureTrust cookie and sends internal session metadata to Java. Java checks the mapping and current BIS grant. Signing out or recovering a linked account revokes the SecureTrust session that authorizes BIS operations. For a separate phone or real camera, use a private reachable HTTPS origin with the expected WebAuthn configuration.
 
 Check `/ready` and `/bis/api/session` separately. After a synthetic case decision, open the case's audit section and confirm the event enters the MySQL chain. Verify the physical QR and passkey device separately. [QR report](QR_VERIFICATION_TEST_REPORT.md#physical-camera-test-pending) · [Passkey report](PASSKEY_MOBILE_TEST_REPORT.md)
 
+
+
+### Historical workflow audit migration and delivery
+
+Deploy the Express audit bridge update before enabling the new Railway Flyway migration. The MySQL and PostgreSQL V14 migrations enqueue historical request events, card issue records and card fulfillment events with a distinct `bis_history_` prefix. Existing outbox rows and their original anchor timestamps are preserved. The original recorded event time travels with each historical proof; the actual anchor occurs only when the Express ledger acknowledges receipt. Review the queued and anchored counts on a backed-up disposable copy before enabling production migrations, and maintain the Java scheduled delivery worker on Railway.
+
+The BIS security panel refreshes while the authorized workspace is open. The synthetic logistic model is a demonstration signal for human review only; it must be validated using authorized, representative event data before operational use. It does not determine beneficiary eligibility or change case decisions.
